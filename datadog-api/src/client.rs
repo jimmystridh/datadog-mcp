@@ -5,13 +5,34 @@ use crate::{
     Result,
 };
 use futures_util::StreamExt;
-use reqwest::{header, Client, RequestBuilder, Response, StatusCode};
+use reqwest::{header, redirect, Client, RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::time::Instant;
 use tracing::{debug, error, trace, warn};
 
 const NO_QUERY: [(&str, &str); 0] = [];
+const MAX_REDIRECTS: usize = 10;
+
+/// Follows redirects within one origin only. The keys are default headers, which reqwest would
+/// also send to another host.
+fn same_origin_redirects() -> redirect::Policy {
+    redirect::Policy::custom(|attempt| {
+        let to = attempt.url();
+        let same_origin = attempt.previous().last().is_some_and(|from| {
+            from.scheme() == to.scheme()
+                && from.host_str() == to.host_str()
+                && from.port_or_known_default() == to.port_or_known_default()
+        });
+        if !same_origin {
+            attempt.stop()
+        } else if attempt.previous().len() > MAX_REDIRECTS {
+            attempt.error("too many redirects")
+        } else {
+            attempt.follow()
+        }
+    })
+}
 
 fn sanitize_log_message(message: &str) -> String {
     use regex::regex;
@@ -135,6 +156,7 @@ impl DatadogClient {
         let http_config = &config.http_config;
         let mut builder = Client::builder()
             .default_headers(default_headers)
+            .redirect(same_origin_redirects())
             .timeout(Duration::from_secs(http_config.timeout_secs))
             .pool_max_idle_per_host(http_config.pool_max_idle_per_host)
             .pool_idle_timeout(Duration::from_secs(http_config.pool_idle_timeout_secs))
@@ -322,7 +344,17 @@ impl DatadogClient {
         Ok(body)
     }
 
-    async fn api_error(response: Response) -> Error {
+    fn without_configured_keys(&self, message: &str) -> String {
+        [&self.config.api_key, &self.config.app_key]
+            .into_iter()
+            .map(|key| key.expose())
+            .filter(|key| !key.is_empty())
+            .fold(message.to_string(), |text, key| {
+                text.replace(key, "[REDACTED]")
+            })
+    }
+
+    async fn api_error(&self, response: Response) -> Error {
         const MAX_ERROR_BODY_BYTES: usize = 4096;
 
         let status = response.status().as_u16();
@@ -343,7 +375,7 @@ impl DatadogClient {
         }
 
         let message = String::from_utf8_lossy(&body);
-        let sanitized_body = sanitize_log_message(&message);
+        let sanitized_body = self.without_configured_keys(&sanitize_log_message(&message));
         error!("API error: {status} - {sanitized_body}");
         Error::ApiError {
             status,
@@ -361,7 +393,7 @@ impl DatadogClient {
             let body: &[u8] = if body.is_empty() { b"null" } else { &body };
             serde_json::from_slice(body).map_err(Error::JsonError)
         } else {
-            Err(Self::api_error(response).await)
+            Err(self.api_error(response).await)
         }
     }
 
@@ -379,7 +411,7 @@ impl DatadogClient {
             if pending.response.status().is_success() {
                 Ok(())
             } else {
-                Err(Self::api_error(pending.response).await)
+                Err(self.api_error(pending.response).await)
             }
         })
         .await

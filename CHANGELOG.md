@@ -71,6 +71,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bounded decoded HTTP response bodies before JSON deserialization, with a configurable 10 MiB default.
 - Added dependency auditing, formatting, MSRV checks, Dependabot, tag/version release validation, and immutable GitHub Action pins.
 
+### Fixed
+
+- Stopped sending the API and application keys to another host when Datadog's response is a redirect.
+  Only redirects within the same origin are followed; any other is returned as an API error.
+- Kept key material out of error text: malformed credentials are reported by position only, and the
+  configured keys are removed from API error messages.
+
 ## [0.1.0] - 2025-01-02
 
 ### Added

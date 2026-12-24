@@ -246,3 +246,92 @@ async fn test_bad_request_error() {
     assert!(err.is_client_error());
     assert_eq!(err.status_code(), Some(400));
 }
+
+#[tokio::test]
+async fn redirects_never_send_the_keys_to_another_host() {
+    let other = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .mount(&other)
+        .await;
+    let location = format!("http://localhost:{}/elsewhere", other.address().port());
+    let server = MockServer::start().await;
+    for status in [301, 302, 303, 307, 308] {
+        Mock::given(path(format!("/{status}")))
+            .respond_with(
+                ResponseTemplate::new(status).insert_header("location", location.as_str()),
+            )
+            .mount(&server)
+            .await;
+    }
+    let client = create_test_client(&server).await;
+
+    let mut results = Vec::new();
+    for status in [301, 302, 303, 307, 308] {
+        let endpoint = format!("/{status}");
+        let body = serde_json::json!({"a": 1});
+        let read = client.get::<serde_json::Value>(&endpoint).await;
+        let write = client.post::<serde_json::Value, _>(&endpoint, &body).await;
+        results.extend([(status, read), (status, write)]);
+    }
+
+    let leaked: Vec<_> = other
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|request| {
+            let key = |name| request.headers.get(name).cloned();
+            (key("dd-api-key"), key("dd-application-key"))
+        })
+        .collect();
+    assert!(leaked.is_empty(), "the other host received {leaked:?}");
+    for (redirect, result) in results {
+        assert!(
+            matches!(result, Err(datadog_api::Error::ApiError { status, .. }) if status == redirect)
+        );
+    }
+}
+
+#[tokio::test]
+async fn redirects_within_the_same_host_are_followed() {
+    let server = MockServer::start().await;
+    Mock::given(path("/old"))
+        .respond_with(ResponseTemplate::new(308).insert_header("location", "/new"))
+        .mount(&server)
+        .await;
+    Mock::given(path("/new"))
+        .and(header("dd-api-key", "test_api_key"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"ok": true})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/loop"))
+        .respond_with(ResponseTemplate::new(308).insert_header("location", "/loop"))
+        .mount(&server)
+        .await;
+    let client = create_test_client(&server).await;
+
+    let body: serde_json::Value = client.get("/old").await.unwrap();
+    assert_eq!(body["ok"], true);
+    assert!(client.get::<serde_json::Value>("/loop").await.is_err());
+}
+
+#[tokio::test]
+async fn error_messages_never_repeat_the_configured_keys() {
+    let server = MockServer::start().await;
+    Mock::given(path("/x"))
+        .respond_with(
+            ResponseTemplate::new(403)
+                .set_body_string("test_api_key may not use test_app_key here"),
+        )
+        .mount(&server)
+        .await;
+    let client = create_test_client(&server).await;
+
+    let error = client.get::<serde_json::Value>("/x").await.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "API error: 403 - [REDACTED] may not use [REDACTED] here"
+    );
+}

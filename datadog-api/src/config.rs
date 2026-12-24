@@ -318,11 +318,10 @@ impl DatadogConfig {
         let content = Zeroizing::new(std::fs::read_to_string(&path).map_err(|e| {
             crate::Error::ConfigError(format!("Failed to read {}: {}", path.display(), e))
         })?);
-        let file_cfg: FileCredentials = serde_json::from_str(content.as_str()).map_err(|e| {
+        let file_cfg = parse_credentials(content.as_str()).map_err(|reason| {
             crate::Error::ConfigError(format!(
-                "Invalid credentials file {}: {}",
-                path.display(),
-                e
+                "Invalid credentials file {}: {reason}",
+                path.display()
             ))
         })?;
         let config = Self::new(file_cfg.api_key, file_cfg.app_key)
@@ -356,8 +355,8 @@ impl DatadogConfig {
             }
         };
         let secret = Zeroizing::new(password);
-        let creds: FileCredentials = serde_json::from_str(secret.as_str()).map_err(|e| {
-            crate::Error::ConfigError(format!("Invalid keyring credentials format: {e}"))
+        let creds = parse_credentials(secret.as_str()).map_err(|reason| {
+            crate::Error::ConfigError(format!("Invalid keyring credentials format: {reason}"))
         })?;
         let config = Self::new(creds.api_key, creds.app_key)
             .with_site(creds.site.unwrap_or_else(default_site));
@@ -441,6 +440,22 @@ struct FileCredentials {
     app_key: String,
     #[serde(default)]
     site: Option<String>,
+}
+
+/// Parses stored credentials. A type error from serde quotes the offending value, which may be a
+/// key, so only its position is reported.
+fn parse_credentials(content: &str) -> std::result::Result<FileCredentials, String> {
+    serde_json::from_str(content).map_err(|error| {
+        if error.is_data() {
+            format!(
+                "expected an object with the strings api_key and app_key at line {} column {}",
+                error.line(),
+                error.column()
+            )
+        } else {
+            error.to_string()
+        }
+    })
 }
 
 #[cfg(feature = "keyring")]
@@ -642,5 +657,45 @@ mod tests {
         );
         assert_eq!(config.tcp_keepalive_secs, deserialized.tcp_keepalive_secs);
         assert_eq!(config.max_response_bytes, deserialized.max_response_bytes);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn malformed_credentials_are_reported_without_their_content() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let _guard = lock_env();
+        let home = env::temp_dir().join(format!("datadog-api-home-{}", std::process::id()));
+        let folder = home.join(".datadog-mcp");
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("credentials.json");
+        let previous_home = env::var_os("HOME");
+        env::remove_var("DD_API_KEY");
+        env::remove_var("DD_APP_KEY");
+        env::set_var("HOME", &home);
+
+        let messages: Vec<String> = [
+            r#"{"api_key": 1234567890, "app_key": "b"}"#,
+            r#""hunter2-hunter2""#,
+        ]
+        .into_iter()
+        .map(|content| {
+            std::fs::write(&file, content).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let result = DatadogConfig::from_env_or_credentials_file();
+            result.unwrap_err().to_string()
+        })
+        .collect();
+
+        match previous_home {
+            Some(value) => env::set_var("HOME", value),
+            None => env::remove_var("HOME"),
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+        for message in messages {
+            assert!(message.contains("credentials.json"), "{message}");
+            assert!(!message.contains("1234567890"), "{message}");
+            assert!(!message.contains("hunter2"), "{message}");
+        }
     }
 }

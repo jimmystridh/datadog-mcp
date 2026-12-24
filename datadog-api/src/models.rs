@@ -303,25 +303,45 @@ pub struct Monitor {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MonitorOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub thresholds: Option<MonitorThresholds>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub notify_no_data: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub no_data_timeframe: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timeout_h: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub group_retention_duration: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub on_missing_data: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub evaluation_delay: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub renotify_interval: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub renotify_occurrences: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub renotify_statuses: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub escalation_message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub include_tags: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub require_full_window: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub new_group_delay: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub new_host_delay: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub notify_audit: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub notify_by: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub notification_preset_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub locked: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub silenced: Option<HashMap<String, Option<i64>>>,
     #[serde(default, flatten)]
     pub additional_properties: HashMap<String, JsonValue>,
@@ -329,10 +349,15 @@ pub struct MonitorOptions {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MonitorThresholds {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub critical: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ok: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub critical_recovery: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub warning_recovery: Option<f64>,
     #[serde(default, flatten)]
     pub additional_properties: HashMap<String, JsonValue>,
@@ -370,8 +395,11 @@ pub struct MonitorCreateRequest {
     #[serde(rename = "type")]
     pub monitor_type: String,
     pub query: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tags: Option<Tags>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<MonitorOptions>,
 }
 
@@ -515,7 +543,9 @@ pub struct TemplateVariable {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LogsSearchRequest {
     pub filter: LogsFilter,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<LogsPage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sort: Option<String>,
 }
 
@@ -528,7 +558,9 @@ pub struct LogsFilter {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LogsPage {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cursor: Option<String>,
 }
 
@@ -629,6 +661,7 @@ pub struct Host {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HostMeta {
     pub agent_version: Option<String>,
+    #[serde(alias = "cpuCores")]
     pub cpu_cores: Option<i64>,
     pub platform: Option<String>,
 }
@@ -653,8 +686,11 @@ pub struct Downtime {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DowntimeCreateRequest {
     pub scope: Tags,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub end: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
 
@@ -719,6 +755,7 @@ pub enum SyntheticsAssertionOperator {
     Is,
     IsNot,
     LessThan,
+    #[serde(rename = "moreThan", alias = "greaterThan")]
     GreaterThan,
     Contains,
     DoesNotContain,
@@ -773,6 +810,13 @@ pub enum SyntheticsTestSubtype {
     Grpc,
 }
 
+fn serialize_or_empty<S: serde::Serializer>(
+    text: &Option<String>,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    serializer.serialize_str(text.as_deref().unwrap_or_default())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SyntheticsTestCreateRequest {
     pub name: String,
@@ -782,7 +826,8 @@ pub struct SyntheticsTestCreateRequest {
     pub config: SyntheticsTestConfig,
     pub options: SyntheticsTestOptions,
     pub locations: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Datadog requires a message, so `None` is sent as an empty one.
+    #[serde(default, serialize_with = "serialize_or_empty")]
     pub message: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tags: Option<Vec<String>>,
@@ -856,6 +901,7 @@ pub struct SecurityRulesResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SecurityRule {
     pub id: Option<String>,
+    #[serde(flatten)]
     pub attributes: Option<SecurityRuleAttributes>,
 }
 

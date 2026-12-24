@@ -58,6 +58,7 @@ impl ReferenceTablesApi {
             let id = row["id"]
                 .as_str()
                 .ok_or_else(|| Error::ConfigError("each row needs a string id".into()))?;
+            require_object(&row["values"], "row values")?;
             data.push(json!({
                 "id": id, "type": "row", "attributes": { "values": row["values"] }
             }));

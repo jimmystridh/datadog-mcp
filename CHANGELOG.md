@@ -77,6 +77,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Only redirects within the same origin are followed; any other is returned as an API error.
 - Kept key material out of error text: malformed credentials are reported by position only, and the
   configured keys are removed from API error messages.
+- `update_monitor` keeps a mute without an end (`silenced: {"*": null}`).
+- Security rules are read from the top level of each rule, so `get_security_rules` reports names,
+  messages, and enabled counts again.
+- DDSQL time windows use `from_timestamp` and `to_timestamp`.
+- Synthetics updates use the endpoint of the test's type, the greater-than operator is sent as
+  `moreThan`, and a test created without a message sends the required empty one.
+- Host metadata reads Datadog's `cpuCores`.
+- Requests leave out unset monitor options, thresholds, log search pages, and downtime fields instead
+  of sending them as null.
+- Unassigning a case no longer sends `attributes`.
+- Moving a log index, pipeline, or archive stops when the current order has an ID that is not a string,
+  instead of writing back an order without it.
+- Reference table rows without `values` are rejected before the request.
+- Dashboard, metric, and Synthetics IDs are percent-encoded; empty Slack names and the IDs `.` and
+  `..` are rejected.
 - The rate limiter counts fractions of a millisecond, no longer overflows at very high rates, and
   `available_tokens` includes the time since the last request.
 

@@ -316,11 +316,9 @@ async fn test_security_api_list_rules() {
             "data": [
                 {
                     "id": "rule-001",
-                    "attributes": {
-                        "name": "SSH Brute Force Detection",
-                        "isEnabled": true,
-                        "message": "Multiple failed SSH attempts detected"
-                    }
+                    "name": "SSH Brute Force Detection",
+                    "isEnabled": true,
+                    "message": "Multiple failed SSH attempts detected"
                 }
             ]
         })))
@@ -336,6 +334,12 @@ async fn test_security_api_list_rules() {
     let response = result.unwrap();
     let rules = response.data.unwrap();
     assert_eq!(rules.len(), 1);
+    let attributes = rules[0].attributes.as_ref().unwrap();
+    assert_eq!(
+        attributes.name.as_deref(),
+        Some("SSH Brute Force Detection")
+    );
+    assert_eq!(attributes.is_enabled, Some(true));
 }
 
 // ============================================================================
@@ -415,3 +419,150 @@ async fn test_users_api_list() {
 }
 
 // ============================================================================
+
+// ============================================================================
+// REQUEST SHAPES CHECKED AGAINST DATADOG'S OPENAPI DOCUMENTS
+// ============================================================================
+
+#[tokio::test]
+async fn synthetics_updates_use_the_endpoint_of_the_test_type() {
+    let server = MockServer::start().await;
+    for test_type in ["api", "browser", "mobile"] {
+        Mock::given(method("PUT"))
+            .and(path(format!("/api/v1/synthetics/tests/{test_type}/abc")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"public_id": "abc"})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let api = SyntheticsApi::new(create_test_client(&server).await);
+
+    for test_type in ["api", "browser", "mobile"] {
+        let document = serde_json::from_value(serde_json::json!({"type": test_type})).unwrap();
+        api.update_test("abc", &document).await.unwrap();
+    }
+    for document in [serde_json::json!({"type": "future"}), serde_json::json!({})] {
+        let document = serde_json::from_value(document).unwrap();
+        let error = api.update_test("abc", &document).await.unwrap_err();
+        assert!(matches!(error, datadog_api::Error::ConfigError(_)));
+    }
+}
+
+#[tokio::test]
+async fn synthetics_create_always_sends_the_required_message() {
+    let server = MockServer::start().await;
+    let created = serde_json::json!({
+        "public_id": "abc", "name": "t", "type": "api", "subtype": "http",
+        "config": {"request": {"method": "GET", "url": "https://example.com"}, "assertions": []},
+        "options": {"tick_every": 300}, "locations": [], "status": "live"
+    });
+    Mock::given(method("POST"))
+        .and(path("/api/v1/synthetics/tests/api"))
+        .and(body_json(serde_json::json!({
+            "name": "t", "type": "api", "subtype": "http",
+            "config": {"request": {"method": "GET", "url": "https://example.com"}, "assertions": []},
+            "options": {"tick_every": 300}, "locations": [], "message": ""
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(created))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let api = SyntheticsApi::new(create_test_client(&server).await);
+
+    let request: SyntheticsTestCreateRequest = serde_json::from_value(serde_json::json!({
+        "name": "t", "type": "api", "subtype": "http",
+        "config": {"request": {"method": "GET", "url": "https://example.com"}, "assertions": []},
+        "options": {"tick_every": 300}, "locations": []
+    }))
+    .unwrap();
+    assert_eq!(request.message, None);
+    api.create_test(&request).await.unwrap();
+}
+
+#[test]
+fn synthetics_greater_than_uses_datadogs_name() {
+    let operator = SyntheticsAssertionOperator::GreaterThan;
+    assert_eq!(serde_json::to_value(operator).unwrap(), "moreThan");
+    for name in ["moreThan", "greaterThan"] {
+        assert!(matches!(
+            serde_json::from_value(serde_json::json!(name)).unwrap(),
+            SyntheticsAssertionOperator::GreaterThan
+        ));
+    }
+}
+
+#[tokio::test]
+async fn ddsql_time_window_uses_timestamp_names() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v2/ddsql/query/tabular"))
+        .and(body_json(serde_json::json!({"data": {
+            "type": "ddsql_query_request",
+            "attributes": {
+                "query": "SELECT 1",
+                "time": {"from_timestamp": 1000, "to_timestamp": 2000},
+                "row_limit": 5
+            }
+        }})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": {}})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let api = AnalyticsApi::new(create_test_client(&server).await);
+
+    api.run_ddsql("SELECT 1", 1000, 2000, Some(5))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn reference_table_rows_need_values() {
+    let server = MockServer::start().await;
+    let api = ReferenceTablesApi::new(create_test_client(&server).await);
+
+    for row in [
+        serde_json::json!({"id": "a"}),
+        serde_json::json!({"id": "a", "values": null}),
+    ] {
+        let error = api.upsert_rows("t1", &[row]).await.unwrap_err();
+        assert!(matches!(error, datadog_api::Error::ConfigError(_)));
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn ids_are_encoded_in_dashboard_metric_and_synthetics_paths() {
+    let server = MockServer::start().await;
+    for (verb, route) in [
+        ("GET", "/api/v1/dashboard/a%2Fb%3Fc"),
+        ("PUT", "/api/v1/dashboard/a%2Fb%3Fc"),
+        ("DELETE", "/api/v1/dashboard/a%2Fb%3Fc"),
+        ("GET", "/api/v1/metrics/a%2Fb%3Fc"),
+        ("GET", "/api/v1/synthetics/tests/a%2Fb%3Fc"),
+        ("PUT", "/api/v1/synthetics/tests/api/a%2Fb%3Fc"),
+    ] {
+        Mock::given(method(verb))
+            .and(path(route))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let client = create_test_client(&server).await;
+    let id = "a/b?c";
+
+    let dashboards = DashboardsApi::new(client.clone());
+    let document = dashboards.get_dashboard(id).await.unwrap();
+    dashboards.update_dashboard(id, &document).await.unwrap();
+    dashboards.delete_dashboard(id).await.unwrap();
+    let metrics = MetricsApi::new(client.clone());
+    metrics.get_metric_metadata(id).await.unwrap();
+    let synthetics = SyntheticsApi::new(client);
+    synthetics.get_test(id).await.unwrap();
+    let document = serde_json::from_value(serde_json::json!({"type": "api"})).unwrap();
+    synthetics.update_test(id, &document).await.unwrap();
+
+    assert!(dashboards.delete_dashboard("").await.is_err());
+}

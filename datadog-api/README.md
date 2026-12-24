@@ -74,25 +74,25 @@ export DD_SITE="datadoghq.eu"  # Optional, defaults to datadoghq.com
 ```rust
 use datadog_api::{DatadogConfig, DatadogClient, HttpConfig, RetryConfig};
 
-let config = DatadogConfig::new(
+let mut config = DatadogConfig::new(
     "your_api_key".to_string(),
     "your_app_key".to_string(),
 )
-.with_site("datadoghq.eu".to_string())
-.with_retry(RetryConfig {
+.with_site("datadoghq.eu".to_string());
+config.retry_config = RetryConfig {
     max_retries: 3,
     initial_backoff_ms: 100,
     max_backoff_ms: 10000,
     backoff_multiplier: 2.0,
-})
-.with_http(HttpConfig {
+};
+config.http_config = HttpConfig {
     timeout_secs: 30,
     pool_max_idle_per_host: 10,
     pool_idle_timeout_secs: 90,
     tcp_keepalive_secs: Some(60),
     total_timeout_secs: 90,
     max_response_bytes: 10 * 1024 * 1024,
-});
+};
 
 let client = DatadogClient::new(config)?;
 ```
@@ -214,7 +214,7 @@ let yesterday = TimestampSecs::days_ago(1);
 let last_hour = TimestampSecs::hours_ago(1);
 
 // Convert between units
-let millis: TimestampMillis = now.to_millis();
+let millis: TimestampMillis = now.into();
 
 // Use in queries
 let metrics = api.query_metrics(

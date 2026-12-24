@@ -1,3 +1,4 @@
+use super::request::endpoint;
 use crate::{client::DatadogClient, models::DashboardListResponse, DashboardDocument, Result};
 
 /// API client for Datadog dashboards endpoints.
@@ -17,8 +18,9 @@ impl DashboardsApi {
     }
 
     pub async fn get_dashboard(&self, dashboard_id: &str) -> Result<DashboardDocument> {
-        let endpoint = format!("/api/v1/dashboard/{}", dashboard_id);
-        self.client.get(&endpoint).await
+        self.client
+            .get(&endpoint("/api/v1/dashboard", &[dashboard_id])?)
+            .await
     }
 
     pub async fn create_dashboard(
@@ -33,12 +35,14 @@ impl DashboardsApi {
         dashboard_id: &str,
         dashboard: &DashboardDocument,
     ) -> Result<DashboardDocument> {
-        let endpoint = format!("/api/v1/dashboard/{}", dashboard_id);
-        self.client.put(&endpoint, dashboard).await
+        self.client
+            .put(&endpoint("/api/v1/dashboard", &[dashboard_id])?, dashboard)
+            .await
     }
 
     pub async fn delete_dashboard(&self, dashboard_id: &str) -> Result<()> {
-        let endpoint = format!("/api/v1/dashboard/{}", dashboard_id);
-        self.client.delete(&endpoint).await
+        self.client
+            .delete(&endpoint("/api/v1/dashboard", &[dashboard_id])?)
+            .await
     }
 }

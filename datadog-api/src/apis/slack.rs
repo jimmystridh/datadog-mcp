@@ -1,4 +1,4 @@
-use super::request::encode_path_segment;
+use super::request::endpoint;
 use crate::{client::DatadogClient, models::SlackIntegrationChannel, Result};
 
 /// API client for Datadog Slack integration channel configuration.
@@ -14,7 +14,7 @@ impl SlackApi {
     }
 
     pub async fn list_channels(&self, account_name: &str) -> Result<Vec<SlackIntegrationChannel>> {
-        self.client.get(&channels_endpoint(account_name)).await
+        self.client.get(&channels_endpoint(account_name)?).await
     }
 
     pub async fn get_channel(
@@ -23,7 +23,7 @@ impl SlackApi {
         channel_name: &str,
     ) -> Result<SlackIntegrationChannel> {
         self.client
-            .get(&channel_endpoint(account_name, channel_name))
+            .get(&channel_endpoint(account_name, channel_name)?)
             .await
     }
 
@@ -33,7 +33,7 @@ impl SlackApi {
         channel: &SlackIntegrationChannel,
     ) -> Result<SlackIntegrationChannel> {
         self.client
-            .post(&channels_endpoint(account_name), channel)
+            .post(&channels_endpoint(account_name)?, channel)
             .await
     }
 
@@ -44,30 +44,27 @@ impl SlackApi {
         channel: &SlackIntegrationChannel,
     ) -> Result<SlackIntegrationChannel> {
         self.client
-            .patch(&channel_endpoint(account_name, channel_name), channel)
+            .patch(&channel_endpoint(account_name, channel_name)?, channel)
             .await
     }
 
     pub async fn delete_channel(&self, account_name: &str, channel_name: &str) -> Result<()> {
         self.client
-            .delete(&channel_endpoint(account_name, channel_name))
+            .delete(&channel_endpoint(account_name, channel_name)?)
             .await
     }
 }
 
-fn channels_endpoint(account_name: &str) -> String {
-    format!(
-        "/api/v1/integration/slack/configuration/accounts/{}/channels",
-        encode_path_segment(account_name)
-    )
+fn channels_endpoint(account_name: &str) -> Result<String> {
+    let account = endpoint(
+        "/api/v1/integration/slack/configuration/accounts",
+        &[account_name],
+    )?;
+    Ok(format!("{account}/channels"))
 }
 
-fn channel_endpoint(account_name: &str, channel_name: &str) -> String {
-    format!(
-        "{}/{}",
-        channels_endpoint(account_name),
-        encode_path_segment(channel_name)
-    )
+fn channel_endpoint(account_name: &str, channel_name: &str) -> Result<String> {
+    endpoint(&channels_endpoint(account_name)?, &[channel_name])
 }
 
 #[cfg(test)]
@@ -77,7 +74,7 @@ mod tests {
     #[test]
     fn path_segments_are_percent_encoded() {
         assert_eq!(
-            channel_endpoint("main account", "#ops/alerts"),
+            channel_endpoint("main account", "#ops/alerts").unwrap(),
             "/api/v1/integration/slack/configuration/accounts/main%20account/channels/%23ops%2Falerts"
         );
     }

@@ -262,5 +262,5 @@ fn widget_unknown_type_fallback() {
     let json = r#"{"definition": {"type": "future_widget_type", "data": "test"}, "id": 1}"#;
     let widget: Widget = serde_json::from_str(json).unwrap();
 
-    matches!(widget.definition, WidgetDefinition::Unknown);
+    assert!(matches!(widget.definition, WidgetDefinition::Unknown));
 }

@@ -98,3 +98,25 @@ async fn slack_api_creates_updates_and_deletes_channels() {
 
     assert_eq!(updated.display.unwrap().mute_buttons, Some(true));
 }
+
+#[tokio::test]
+async fn slack_names_must_not_be_empty() {
+    let server = MockServer::start().await;
+    let api = SlackApi::new(create_test_client(&server).await);
+
+    for result in [
+        api.list_channels("").await.map(drop),
+        api.get_channel("main-account", " ").await.map(drop),
+        api.create_channel("", &channel()).await.map(drop),
+        api.update_channel("main-account", "", &channel())
+            .await
+            .map(drop),
+        api.delete_channel("main-account", "").await,
+    ] {
+        assert!(matches!(
+            result.unwrap_err(),
+            datadog_api::Error::ConfigError(_)
+        ));
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+}

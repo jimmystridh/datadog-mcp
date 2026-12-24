@@ -171,6 +171,11 @@ pub(crate) fn endpoint(base: &str, segments: &[&str]) -> Result<String> {
                 "resource IDs must not be empty".to_string(),
             ));
         }
+        if matches!(*segment, "." | "..") {
+            return Err(Error::ConfigError(format!(
+                "'{segment}' is not a valid resource ID"
+            )));
+        }
         path.push('/');
         path.push_str(&encode_path_segment(segment));
     }
@@ -224,5 +229,16 @@ mod tests {
             "/api/v2/cases/a%2Fb%20c"
         );
         assert!(endpoint("/api/v2/cases", &[" "]).is_err());
+    }
+
+    #[test]
+    fn endpoints_reject_dot_segments() {
+        for id in [".", ".."] {
+            assert!(endpoint("/api/v2/cases", &[id]).is_err());
+        }
+        assert_eq!(
+            endpoint("/api/v2/cases", &["..."]).unwrap(),
+            "/api/v2/cases/..."
+        );
     }
 }

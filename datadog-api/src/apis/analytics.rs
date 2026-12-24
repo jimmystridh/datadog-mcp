@@ -38,7 +38,10 @@ impl AnalyticsApi {
                 "DDSQL time window requires from < to".into(),
             ));
         }
-        let mut attributes = json!({ "query": query, "time": { "from": from_ms, "to": to_ms } });
+        let mut attributes = json!({
+            "query": query,
+            "time": { "from_timestamp": from_ms, "to_timestamp": to_ms }
+        });
         if let Some(row_limit) = row_limit {
             attributes["row_limit"] = json!(row_limit);
         }

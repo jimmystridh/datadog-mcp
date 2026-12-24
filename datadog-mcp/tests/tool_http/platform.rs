@@ -293,4 +293,25 @@ async fn get_users_success() {
     assert_eq!(out["total_users"], 2);
 }
 
+#[tokio::test]
+async fn get_security_rules_reads_and_counts_enabled_rules() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/security_monitoring/rules"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {"id": "r1", "name": "Brute force", "isEnabled": true, "message": "m"},
+                {"id": "r2", "name": "Old rule", "isEnabled": false, "message": "m"}
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    let ctx = mock_context(&server).await;
+    let out = call_tool!(ctx, tools::get_security_rules(ctx.clone()));
+    assert_success(&out);
+    assert_eq!(out["enabled_rules"], 1);
+    assert_eq!(out["data"]["data"][0]["name"], "Brute force");
+}
+
 // ============================================================================

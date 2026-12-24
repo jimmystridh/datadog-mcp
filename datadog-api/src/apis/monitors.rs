@@ -135,7 +135,7 @@ impl MonitorsApi {
                 .ok_or_else(|| {
                     crate::Error::InvalidResponse("Monitor response is missing options".into())
                 })?;
-            merge_monitor_options(&mut options, &patch);
+            merge_monitor_options(&mut options, &patch, false);
             for path in clear_options {
                 remove_option_path(&mut options, path);
             }
@@ -169,10 +169,16 @@ impl MonitorsApi {
     }
 }
 
-fn merge_monitor_options(current: &mut serde_json::Value, patch: &serde_json::Value) {
+/// Merges `patch` into `current`. A null keeps the current setting, except in `silenced`, where
+/// it is a mute without an end.
+fn merge_monitor_options(
+    current: &mut serde_json::Value,
+    patch: &serde_json::Value,
+    null_is_a_value: bool,
+) {
     if let (Some(current), Some(patch)) = (current.as_object_mut(), patch.as_object()) {
         for (key, value) in patch {
-            if value.is_null() {
+            if value.is_null() && !null_is_a_value {
                 continue;
             }
             if value.is_object() {
@@ -182,7 +188,7 @@ fn merge_monitor_options(current: &mut serde_json::Value, patch: &serde_json::Va
                 if !target.is_object() {
                     *target = serde_json::json!({});
                 }
-                merge_monitor_options(target, value);
+                merge_monitor_options(target, value, key == "silenced");
             } else {
                 current.insert(key.clone(), value.clone());
             }

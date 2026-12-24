@@ -58,9 +58,13 @@ impl CasesApi {
             CaseUpdate::Priority(priority) => ("priority", json!({ "priority": priority })),
             CaseUpdate::Status(status) => ("status", json!({ "status": status })),
             CaseUpdate::Assignee(user_id) => ("assign", json!({ "assignee_id": user_id })),
-            CaseUpdate::Unassign => ("unassign", json!({})),
+            CaseUpdate::Unassign => ("unassign", Value::Null),
         };
-        let body = json_api_document("case", None, &attributes)?;
+        let body = if attributes.is_null() {
+            json!({"data": {"type": "case"}})
+        } else {
+            json_api_document("case", None, &attributes)?
+        };
         self.client
             .post(&format!("{}/{action}", endpoint(CASES, &[case_id])?), &body)
             .await

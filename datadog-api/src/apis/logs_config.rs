@@ -139,8 +139,13 @@ fn reposition(order: &Value, id: &str, position: usize, kind: &str) -> Result<Ve
         .as_array()
         .ok_or_else(|| Error::InvalidResponse(format!("{kind} order response is missing IDs")))?
         .iter()
-        .filter_map(|value| value.as_str().map(String::from))
-        .collect();
+        .map(|value| value.as_str().map(String::from))
+        .collect::<Option<_>>()
+        .ok_or_else(|| {
+            Error::InvalidResponse(format!(
+                "{kind} order response has an ID that is not a string"
+            ))
+        })?;
     let current = ids
         .iter()
         .position(|candidate| candidate == id)
@@ -174,5 +179,11 @@ mod tests {
         assert!(reposition(&order, "a", 3, "pipeline").is_err());
         assert!(reposition(&order, "z", 0, "pipeline").is_err());
         assert!(reposition(&json!({}), "a", 0, "pipeline").is_err());
+    }
+
+    #[test]
+    fn reposition_refuses_an_order_it_cannot_write_back() {
+        let error = reposition(&json!(["a", 7, "b"]), "b", 0, "pipeline").unwrap_err();
+        assert!(matches!(error, Error::InvalidResponse(_)));
     }
 }

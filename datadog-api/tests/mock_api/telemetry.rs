@@ -315,7 +315,7 @@ async fn test_infrastructure_api_list_hosts() {
                     "last_reported_time": 1700000000,
                     "meta": {
                         "agent_version": "7.48.0",
-                        "cpu_cores": 4,
+                        "cpuCores": 4,
                         "platform": "linux"
                     }
                 }
@@ -337,6 +337,7 @@ async fn test_infrastructure_api_list_hosts() {
     assert_eq!(hosts.len(), 1);
     assert_eq!(hosts[0].name, Some("web-01.example.com".to_string()));
     assert_eq!(hosts[0].up, Some(true));
+    assert_eq!(hosts[0].meta.as_ref().unwrap().cpu_cores, Some(4));
 }
 
 #[tokio::test]
@@ -387,3 +388,49 @@ async fn test_infrastructure_api_get_tags_with_source() {
 }
 
 // ============================================================================
+
+#[tokio::test]
+async fn log_searches_and_downtimes_leave_out_unset_fields() {
+    let server = MockServer::start().await;
+    let filter = serde_json::json!({"query": "*", "from": "now-1h", "to": "now"});
+    Mock::given(method("POST"))
+        .and(path("/api/v2/logs/events/search"))
+        .and(body_json(
+            serde_json::json!({"filter": filter, "page": {"limit": 5}}),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/downtime"))
+        .and(body_json(serde_json::json!({"scope": ["env:staging"]})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = create_test_client(&server).await;
+
+    let search = LogsSearchRequest {
+        filter: serde_json::from_value(filter).unwrap(),
+        page: Some(LogsPage {
+            limit: Some(5),
+            cursor: None,
+        }),
+        sort: None,
+    };
+    LogsApi::new(client.clone())
+        .search_logs(&search)
+        .await
+        .unwrap();
+    let downtime = DowntimeCreateRequest {
+        scope: vec!["env:staging".to_string()],
+        start: None,
+        end: None,
+        message: None,
+    };
+    DowntimesApi::new(client)
+        .create_downtime(&downtime)
+        .await
+        .unwrap();
+}

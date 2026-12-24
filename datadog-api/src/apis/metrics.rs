@@ -1,3 +1,4 @@
+use super::request::endpoint;
 use crate::{
     client::DatadogClient,
     models::{MetricMetadata, MetricsListResponse, TimeseriesFormulaQueryResponse},
@@ -71,7 +72,8 @@ impl MetricsApi {
     ///
     /// Returns an error if the API request fails.
     pub async fn get_metric_metadata(&self, metric_name: &str) -> Result<MetricMetadata> {
-        let endpoint = format!("/api/v1/metrics/{metric_name}");
-        self.client.get(&endpoint).await
+        self.client
+            .get(&endpoint("/api/v1/metrics", &[metric_name])?)
+            .await
     }
 }

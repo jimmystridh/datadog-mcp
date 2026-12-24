@@ -92,6 +92,10 @@ impl SyntheticsTestDocument {
         self.0.get("status")
     }
 
+    pub(crate) fn test_type(&self) -> Option<&str> {
+        self.0.get("type").and_then(Value::as_str)
+    }
+
     pub fn apply_patch(&mut self, patch: SyntheticsTestPatch) -> Result<()> {
         if let Some(name) = patch.name {
             self.0.insert("name".to_string(), json!(name));

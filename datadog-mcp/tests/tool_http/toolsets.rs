@@ -1248,17 +1248,24 @@ async fn rum_metric_upsert_creates_missing_metrics_and_updates_existing_ones() {
 #[tokio::test]
 async fn multi_field_updates_call_each_endpoint() {
     let server = MockServer::start().await;
-    for (route, attributes) in [
-        ("/api/v2/cases/c1/title", json!({"title": "New"})),
-        ("/api/v2/cases/c1/priority", json!({"priority": "P1"})),
-        ("/api/v2/cases/c1/status", json!({"status": "IN_PROGRESS"})),
-        ("/api/v2/cases/c1/unassign", json!({})),
+    for (route, data) in [
+        (
+            "/api/v2/cases/c1/title",
+            json!({"type": "case", "attributes": {"title": "New"}}),
+        ),
+        (
+            "/api/v2/cases/c1/priority",
+            json!({"type": "case", "attributes": {"priority": "P1"}}),
+        ),
+        (
+            "/api/v2/cases/c1/status",
+            json!({"type": "case", "attributes": {"status": "IN_PROGRESS"}}),
+        ),
+        ("/api/v2/cases/c1/unassign", json!({"type": "case"})),
     ] {
         Mock::given(method("POST"))
             .and(path(route))
-            .and(body_json(
-                json!({"data": {"type": "case", "attributes": attributes}}),
-            ))
+            .and(body_json(json!({"data": data})))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {}})))
             .expect(1)
             .mount(&server)

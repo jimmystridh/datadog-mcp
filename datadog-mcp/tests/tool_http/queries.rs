@@ -192,7 +192,7 @@ async fn update_synthetics_preserves_browser_specific_fields() {
         .mount(&server)
         .await;
     Mock::given(method("PUT"))
-        .and(path("/api/v1/synthetics/tests/browser-1"))
+        .and(path("/api/v1/synthetics/tests/browser/browser-1"))
         .and(body_json(json!({
             "name": "After",
             "type": "browser",

@@ -1,3 +1,4 @@
+use super::request::endpoint;
 use crate::{
     client::DatadogClient,
     models::{
@@ -5,7 +6,7 @@ use crate::{
         SyntheticsTestCreateRequest, SyntheticsTestResponse, SyntheticsTestsResponse,
         SyntheticsTriggerRequest, SyntheticsTriggerResponse, SyntheticsTriggerTest,
     },
-    Result, SyntheticsTestDocument,
+    Error, Result, SyntheticsTestDocument,
 };
 
 /// API client for Datadog synthetics endpoints.
@@ -25,8 +26,9 @@ impl SyntheticsApi {
     }
 
     pub async fn get_test(&self, public_id: &str) -> Result<SyntheticsTestDocument> {
-        let endpoint = format!("/api/v1/synthetics/tests/{}", public_id);
-        self.client.get(&endpoint).await
+        self.client
+            .get(&endpoint("/api/v1/synthetics/tests", &[public_id])?)
+            .await
     }
 
     pub async fn list_locations(&self) -> Result<SyntheticsLocationsResponse> {
@@ -42,13 +44,26 @@ impl SyntheticsApi {
             .await
     }
 
+    /// Updates a test through the endpoint of its `type`: `api`, `browser` or `mobile`.
     pub async fn update_test(
         &self,
         public_id: &str,
         request: &SyntheticsTestDocument,
     ) -> Result<SyntheticsTestDocument> {
-        let endpoint = format!("/api/v1/synthetics/tests/{}", public_id);
-        self.client.put(&endpoint, request).await
+        let test_type = request
+            .test_type()
+            .filter(|test_type| matches!(*test_type, "api" | "browser" | "mobile"))
+            .ok_or_else(|| {
+                Error::ConfigError(
+                    "only a Synthetics test of type api, browser or mobile can be updated".into(),
+                )
+            })?;
+        self.client
+            .put(
+                &endpoint("/api/v1/synthetics/tests", &[test_type, public_id])?,
+                request,
+            )
+            .await
     }
 
     pub async fn trigger_tests(&self, test_ids: Vec<String>) -> Result<SyntheticsTriggerResponse> {

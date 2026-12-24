@@ -21,8 +21,8 @@ async fn main() -> anyhow::Result<()> {
         println!("\nConfig 2 (from env) - Site: {}", env_config.site);
     }
 
-    // Method 3: From credentials file or environment
-    // Tries ~/.datadog-mcp/credentials.json first, then keyring, then env vars
+    // Method 3: From environment, keyring or credentials file
+    // Tries env vars first, then keyring, then ~/.datadog-mcp/credentials.json
     if let Ok(file_config) = DatadogConfig::from_env_or_file() {
         println!("\nConfig 3 (from file/env) - Site: {}", file_config.site);
 

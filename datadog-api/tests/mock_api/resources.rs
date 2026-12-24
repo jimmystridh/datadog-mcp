@@ -607,3 +607,78 @@ async fn test_dashboards_api_delete() {
 }
 
 // ============================================================================
+
+#[tokio::test]
+async fn monitor_create_leaves_out_unset_fields_and_options() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/monitor"))
+        .and(body_json(serde_json::json!({
+            "name": "CPU", "type": "metric alert", "query": "avg:cpu{*} > 4",
+            "options": {"thresholds": {"critical": 4.0}, "silenced": {"*": null}}
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": 1})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let api = MonitorsApi::new(create_test_client(&server).await);
+
+    api.create_monitor(&MonitorCreateRequest {
+        name: "CPU".to_string(),
+        monitor_type: "metric alert".to_string(),
+        query: "avg:cpu{*} > 4".to_string(),
+        message: None,
+        tags: None,
+        options: Some(MonitorOptions {
+            thresholds: Some(MonitorThresholds {
+                critical: Some(4.0),
+                ..Default::default()
+            }),
+            silenced: Some([("*".to_string(), None)].into()),
+            ..Default::default()
+        }),
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn monitor_update_keeps_a_mute_without_an_end() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/monitor/1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": 1, "options": {"silenced": {"env:old": null}, "notify_no_data": true}
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/v1/monitor/1"))
+        .and(body_json(serde_json::json!({"options": {
+            "silenced": {"env:old": null, "*": null, "env:prod": 1700000000},
+            "notify_no_data": true
+        }})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": 1})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let api = MonitorsApi::new(create_test_client(&server).await);
+
+    let update = MonitorUpdateRequest {
+        name: None,
+        query: None,
+        message: None,
+        tags: None,
+        options: Some(MonitorOptions {
+            silenced: Some(
+                [
+                    ("*".to_string(), None),
+                    ("env:prod".to_string(), Some(1_700_000_000)),
+                ]
+                .into(),
+            ),
+            ..Default::default()
+        }),
+    };
+    api.update_monitor(1, &update).await.unwrap();
+}

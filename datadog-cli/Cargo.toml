@@ -1,0 +1,32 @@
+[package]
+name = "datadog-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "ddog: a Datadog command-line client with TOON output, built on the datadog-mcp tools"
+keywords = ["datadog", "cli", "observability", "toon"]
+categories = ["command-line-utilities"]
+
+[[bin]]
+name = "ddog"
+path = "src/main.rs"
+
+[dependencies]
+datadog-mcp = { version = "0.2.0", path = "../datadog-mcp" }
+datadog-api = { version = "0.2.0", path = "../datadog-api" }
+
+rmcp = { version = "3.1.4", default-features = false, features = ["client", "server", "transport-async-rw"] }
+
+tokio = { workspace = true, features = ["io-util"] }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+chrono = { workspace = true }
+tracing-subscriber = { workspace = true }
+clap = { version = "4.6.6", features = ["derive", "env"] }
+
+[dev-dependencies]
+wiremock = "0.6.5"

@@ -13,6 +13,7 @@ A high-performance [Model Context Protocol](https://modelcontextprotocol.io/) (M
 
 - **205 MCP Tools in 18 toolsets** — Metrics, monitors, APM traces, logs, RUM, Error Tracking, database monitoring, security, CI, cases, workflows, Slack, and more; register only the toolsets you need with `--toolsets`
 - **TOON Output Format** — Optional [Token-Oriented Object Notation](https://github.com/toon-format/toon) reduces token usage by 30-60% compared to JSON
+- **`ddog` CLI** — The same tools from the shell, in TOON or JSON, with a skill for coding agents ([datadog-cli](datadog-cli/README.md))
 - **Async & Non-blocking** — Built on Tokio for high throughput and responsiveness
 - **Safe Retry** — Read-only requests retry transient failures and honor Datadog rate-limit reset headers; writes are never retried automatically
 - **Optional Local Caching** — Non-sensitive responses can be cached explicitly for analysis and replay
@@ -506,6 +507,19 @@ Tools outside `core` return Datadog's JSON response unchanged in `data`, with a 
 
 Parts of the official Datadog MCP Server that rely on capabilities without a public API are not available: Bits AI chat, investigations, and agents; server-side code execution; widget rendering; profiling; Watchdog; Kubernetes manifests; DBM recommendations; the governance console; data observability; Live Debugger; and remote actions. Deployment gates and cost recommendations use Datadog preview endpoints, sent with the `DD-OPERATION-UNSTABLE` header.
 
+## Command-Line Client
+
+`ddog` runs the same tools from a terminal or script, with TOON output by default:
+
+```bash
+cargo install --path datadog-cli --locked
+ddog logs-agg 'env:prod status:error' -b service -f 4h
+ddog spans 'service:web status:error' -n 10 --select /data/0
+ddog tool search_rum_events -a query='@type:error' -a limit:=5
+```
+
+See [datadog-cli/README.md](datadog-cli/README.md) for every command and [skills/ddog/SKILL.md](skills/ddog/SKILL.md) for the agent skill.
+
 ## Output Formats
 
 ### JSON (Traditional)
@@ -583,6 +597,8 @@ cleanup_cache(older_than_hours: 24)
 │   └── tests/
 │       └── tool_http/    # Domain-split HTTP integration tests
 │
+├── datadog-cli/          # `ddog` command-line client (in-process MCP session)
+├── skills/ddog/          # Agent skill for ddog
 │
 └── datadog-api/          # Standalone Rust API client
     └── src/

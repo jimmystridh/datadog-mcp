@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tag management, derived metrics, notebooks, and v2 events, incidents, hosts, processes, catalog,
   users, and Audit Trail.
 - `--toolsets` registers only the named toolsets (default `all`).
+- `ddog`, a command-line client that runs every tool from the shell through an in-process MCP
+  session, with curated commands, TOON or JSON output, `--data-only` / `--select` output trimming,
+  and an agent skill in `skills/ddog`. `scripts/install-macos.sh` installs and signs it.
 
 ### Changed
 

@@ -25,20 +25,25 @@ fi
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repository_dir="$(cd "$script_dir/.." && pwd)"
 install_root="${CARGO_INSTALL_ROOT:-${CARGO_HOME:-${HOME}/.cargo}}"
-binary_path="$install_root/bin/datadog-mcp"
 
-cargo install \
-    --path "$repository_dir/datadog-mcp" \
-    --root "$install_root" \
-    --locked \
-    --force
+# crate directory, binary name, and signing identifier for each installed program
+for spec in "datadog-mcp datadog-mcp com.jimmystridh.datadog-mcp" "datadog-cli ddog com.jimmystridh.ddog"; do
+    read -r crate binary identifier <<<"$spec"
+    binary_path="$install_root/bin/$binary"
 
-codesign \
-    --force \
-    --identifier "com.jimmystridh.datadog-mcp" \
-    --sign "$signing_identity" \
-    --timestamp=none \
-    "$binary_path"
+    cargo install \
+        --path "$repository_dir/$crate" \
+        --root "$install_root" \
+        --locked \
+        --force
 
-codesign --verify --strict --verbose=2 "$binary_path"
-echo "Installed and signed $binary_path"
+    codesign \
+        --force \
+        --identifier "$identifier" \
+        --sign "$signing_identity" \
+        --timestamp=none \
+        "$binary_path"
+
+    codesign --verify --strict --verbose=2 "$binary_path"
+    echo "Installed and signed $binary_path"
+done

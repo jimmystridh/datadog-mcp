@@ -77,6 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Only redirects within the same origin are followed; any other is returned as an API error.
 - Kept key material out of error text: malformed credentials are reported by position only, and the
   configured keys are removed from API error messages.
+- The rate limiter counts fractions of a millisecond, no longer overflows at very high rates, and
+  `available_tokens` includes the time since the last request.
 
 ## [0.1.0] - 2025-01-02
 

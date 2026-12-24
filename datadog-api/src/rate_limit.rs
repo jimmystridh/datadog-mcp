@@ -71,7 +71,7 @@ struct RateLimiterState {
 impl RateLimiter {
     /// Create a new rate limiter with the given configuration
     pub fn new(config: RateLimitConfig) -> Self {
-        let max_tokens = (config.requests_per_second * 2) as f64; // Allow 2-second burst
+        let max_tokens = config.requests_per_second as f64 * 2.0; // Allow 2-second burst
         let refill_rate = config.requests_per_second as f64 / 1000.0; // tokens per ms
 
         Self {
@@ -100,7 +100,7 @@ impl RateLimiter {
 
                 // Refill tokens based on elapsed time
                 let now = Instant::now();
-                let elapsed_ms = now.duration_since(state.last_update).as_millis() as f64;
+                let elapsed_ms = now.duration_since(state.last_update).as_secs_f64() * 1000.0;
                 state.tokens =
                     (state.tokens + elapsed_ms * state.refill_rate).min(state.max_tokens);
                 state.last_update = now;
@@ -138,7 +138,7 @@ impl RateLimiter {
 
         // Refill tokens
         let now = Instant::now();
-        let elapsed_ms = now.duration_since(state.last_update).as_millis() as f64;
+        let elapsed_ms = now.duration_since(state.last_update).as_secs_f64() * 1000.0;
         state.tokens = (state.tokens + elapsed_ms * state.refill_rate).min(state.max_tokens);
         state.last_update = now;
 
@@ -153,7 +153,8 @@ impl RateLimiter {
     /// Get current available tokens (for monitoring)
     pub async fn available_tokens(&self) -> u32 {
         let state = self.state.lock().await;
-        state.tokens as u32
+        let elapsed_ms = state.last_update.elapsed().as_secs_f64() * 1000.0;
+        (state.tokens + elapsed_ms * state.refill_rate).min(state.max_tokens) as u32
     }
 }
 
@@ -254,5 +255,39 @@ mod tests {
 
         // limiter2 should see the same empty bucket
         assert!(!limiter2.try_acquire().await);
+    }
+
+    #[tokio::test]
+    async fn frequent_callers_do_not_lose_the_time_between_calls() {
+        let limiter = RateLimiter::new(RateLimitConfig::new(1000)); // 1 token per ms
+        while limiter.try_acquire().await {}
+
+        // Each call comes well under a millisecond after the last one
+        let started = Instant::now();
+        let mut acquired = 0;
+        while started.elapsed() < Duration::from_millis(100) {
+            if limiter.try_acquire().await {
+                acquired += 1;
+            }
+        }
+
+        let refilled = acquired + limiter.available_tokens().await;
+        assert!(refilled >= 90, "got {refilled} of about 100 tokens");
+    }
+
+    #[tokio::test]
+    async fn available_tokens_count_the_time_since_the_last_request() {
+        let limiter = RateLimiter::new(RateLimitConfig::new(1000));
+        while limiter.try_acquire().await {}
+
+        tokio::time::sleep(Duration::from_millis(20)).await;
+
+        assert!(limiter.available_tokens().await >= 20);
+    }
+
+    #[tokio::test]
+    async fn the_highest_rate_does_not_overflow() {
+        let limiter = RateLimiter::new(RateLimitConfig::new(u32::MAX));
+        assert!(limiter.try_acquire().await);
     }
 }

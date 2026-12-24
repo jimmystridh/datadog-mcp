@@ -640,6 +640,70 @@ pub struct CleanupCacheInput {
     pub older_than_hours: Option<u64>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MonitorOptions {
+    #[schemars(description = "Alerting thresholds")]
+    pub thresholds: Option<MonitorThresholds>,
+    #[schemars(description = "Notify when no data is received")]
+    pub notify_no_data: Option<bool>,
+    #[schemars(description = "Minutes without data before notifying")]
+    pub no_data_timeframe: Option<i64>,
+    #[schemars(description = "Evaluation delay in seconds")]
+    pub evaluation_delay: Option<i64>,
+    #[schemars(description = "Minutes before renotifying while the monitor remains triggered")]
+    pub renotify_interval: Option<i64>,
+    #[schemars(description = "Message sent when the monitor renotifies")]
+    pub escalation_message: Option<String>,
+    #[schemars(description = "Include triggering tags in notifications")]
+    pub include_tags: Option<bool>,
+    #[schemars(description = "Require a full evaluation window before evaluating")]
+    pub require_full_window: Option<bool>,
+    #[schemars(description = "Seconds to wait before evaluating a newly seen group")]
+    pub new_group_delay: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MonitorThresholds {
+    pub critical: Option<f64>,
+    pub warning: Option<f64>,
+    #[serde(rename = "ok")]
+    pub ok: Option<f64>,
+    #[schemars(description = "Value the monitor must cross back over to leave Alert")]
+    pub critical_recovery: Option<f64>,
+    #[schemars(description = "Value the monitor must cross back over to leave Warn")]
+    pub warning_recovery: Option<f64>,
+}
+
+impl From<MonitorThresholds> for datadog_api::models::MonitorThresholds {
+    fn from(src: MonitorThresholds) -> Self {
+        datadog_api::models::MonitorThresholds {
+            critical: src.critical,
+            warning: src.warning,
+            ok: src.ok,
+            critical_recovery: src.critical_recovery,
+            warning_recovery: src.warning_recovery,
+            ..Default::default()
+        }
+    }
+}
+
+impl From<MonitorOptions> for datadog_api::models::MonitorOptions {
+    fn from(src: MonitorOptions) -> Self {
+        datadog_api::models::MonitorOptions {
+            thresholds: src.thresholds.map(|t| t.into()),
+            notify_no_data: src.notify_no_data,
+            no_data_timeframe: src.no_data_timeframe,
+            evaluation_delay: src.evaluation_delay,
+            renotify_interval: src.renotify_interval,
+            escalation_message: src.escalation_message,
+            include_tags: src.include_tags,
+            require_full_window: src.require_full_window,
+            new_group_delay: src.new_group_delay,
+            ..Default::default()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -901,69 +965,5 @@ mod tests {
 
         assert_eq!(deserialized.filepath, "/tmp/data.json");
         assert_eq!(deserialized.analysis_type, Some("summary".to_string()));
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct MonitorOptions {
-    #[schemars(description = "Alerting thresholds")]
-    pub thresholds: Option<MonitorThresholds>,
-    #[schemars(description = "Notify when no data is received")]
-    pub notify_no_data: Option<bool>,
-    #[schemars(description = "Minutes without data before notifying")]
-    pub no_data_timeframe: Option<i64>,
-    #[schemars(description = "Evaluation delay in seconds")]
-    pub evaluation_delay: Option<i64>,
-    #[schemars(description = "Minutes before renotifying while the monitor remains triggered")]
-    pub renotify_interval: Option<i64>,
-    #[schemars(description = "Message sent when the monitor renotifies")]
-    pub escalation_message: Option<String>,
-    #[schemars(description = "Include triggering tags in notifications")]
-    pub include_tags: Option<bool>,
-    #[schemars(description = "Require a full evaluation window before evaluating")]
-    pub require_full_window: Option<bool>,
-    #[schemars(description = "Seconds to wait before evaluating a newly seen group")]
-    pub new_group_delay: Option<i64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct MonitorThresholds {
-    pub critical: Option<f64>,
-    pub warning: Option<f64>,
-    #[serde(rename = "ok")]
-    pub ok: Option<f64>,
-    #[schemars(description = "Value the monitor must cross back over to leave Alert")]
-    pub critical_recovery: Option<f64>,
-    #[schemars(description = "Value the monitor must cross back over to leave Warn")]
-    pub warning_recovery: Option<f64>,
-}
-
-impl From<MonitorThresholds> for datadog_api::models::MonitorThresholds {
-    fn from(src: MonitorThresholds) -> Self {
-        datadog_api::models::MonitorThresholds {
-            critical: src.critical,
-            warning: src.warning,
-            ok: src.ok,
-            critical_recovery: src.critical_recovery,
-            warning_recovery: src.warning_recovery,
-            ..Default::default()
-        }
-    }
-}
-
-impl From<MonitorOptions> for datadog_api::models::MonitorOptions {
-    fn from(src: MonitorOptions) -> Self {
-        datadog_api::models::MonitorOptions {
-            thresholds: src.thresholds.map(|t| t.into()),
-            notify_no_data: src.notify_no_data,
-            no_data_timeframe: src.no_data_timeframe,
-            evaluation_delay: src.evaluation_delay,
-            renotify_interval: src.renotify_interval,
-            escalation_message: src.escalation_message,
-            include_tags: src.include_tags,
-            require_full_window: src.require_full_window,
-            new_group_delay: src.new_group_delay,
-            ..Default::default()
-        }
     }
 }

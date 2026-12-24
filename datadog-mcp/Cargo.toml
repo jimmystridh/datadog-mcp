@@ -46,7 +46,7 @@ zeroize = { workspace = true }
 regex = { workspace = true }
 
 # Local browser-session authentication for Datadog UI-only endpoints
-cookie-scoop = "=0.1.1"
+cookie-scoop = "=0.3.0"
 
 # CLI argument parsing
 clap = { version = "4.6.6", features = ["derive"] }

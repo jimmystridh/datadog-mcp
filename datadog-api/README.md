@@ -149,6 +149,31 @@ let notebooks = NotebooksApi::new(client.clone());
 
 // APM
 let apm = TracesApi::new(client.clone());
+
+// JSON-returning clients for the wider platform
+let spans = ApmApi::new(client.clone());
+let logs_config = LogsConfigApi::new(client.clone());
+let rum = RumApi::new(client.clone());
+let errors = ErrorTrackingApi::new(client.clone());
+let platform = PlatformApi::new(client.clone()); // v2 events, incidents, hosts, catalog, audit
+let alerting = AlertingApi::new(client.clone());
+let metrics_config = MetricsConfigApi::new(client.clone());
+let delivery = SoftwareDeliveryApi::new(client.clone());
+let cases = CasesApi::new(client.clone());
+let workflows = WorkflowsApi::new(client.clone());
+let tables = ReferenceTablesApi::new(client.clone());
+let flags = FeatureFlagsApi::new(client.clone());
+let experiments = ExperimentsApi::new(client.clone());
+let network = NetworkApi::new(client.clone());
+let pipelines = ObservabilityPipelinesApi::new(client.clone());
+let analytics = AnalyticsApi::new(client.clone()); // DDSQL, Product Analytics, cost
+```
+
+Event-platform searches and aggregations share `EventSearch` and `EventAggregation`:
+
+```rust
+let search = EventSearch::new("service:web status:error", "now-1h", "now", 50, None, true)?;
+let spans_page = ApmApi::new(client.clone()).search_spans(&search).await?;
 ```
 
 ## Error Handling

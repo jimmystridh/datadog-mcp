@@ -1,8 +1,8 @@
 //! Monitor tools
 
 use crate::input_validation::{
-    validate_monitor_group_name, validate_monitor_name, validate_monitor_query,
-    validate_monitor_type,
+    validate_monitor_group_name, validate_monitor_name, validate_monitor_option_path,
+    validate_monitor_query, validate_monitor_type,
 };
 use crate::response::{simple_success_with_fields, CachePolicy, ToolOutput};
 use crate::sanitize::{
@@ -10,7 +10,7 @@ use crate::sanitize::{
     MAX_QUERY_LENGTH,
 };
 use crate::state::ToolContext;
-use crate::tool_inputs::{MonitorGroupStateFilter, MonitorId, MonitorOptions};
+use crate::tool_inputs::{MonitorGroupStateFilter, MonitorId, MonitorOptions, UpdateMonitorInput};
 use datadog_api::apis::{GetMonitorOptions, MonitorsApi};
 use datadog_api::models::*;
 use serde::Serialize;
@@ -446,16 +446,24 @@ pub async fn create_monitor(
 
 pub async fn update_monitor(
     ctx: ToolContext,
-    monitor_id: MonitorId,
-    name: Option<String>,
-    query: Option<String>,
-    message: Option<String>,
-    tags: Option<Vec<String>>,
-    options: Option<MonitorOptions>,
+    input: UpdateMonitorInput,
 ) -> anyhow::Result<ToolOutput> {
+    let UpdateMonitorInput {
+        monitor_id,
+        name,
+        query,
+        message,
+        tags,
+        options,
+        clear_options,
+    } = input;
     let name = sanitize_optional(name, MAX_NAME_LENGTH);
     let query = sanitize_optional(query, MAX_QUERY_LENGTH);
     let message = sanitize_optional(message, MAX_MESSAGE_LENGTH);
+    let clear_options = clear_options.unwrap_or_default();
+    for path in &clear_options {
+        validate_monitor_option_path(path)?;
+    }
 
     info!("Updating monitor: {}", monitor_id.0);
 
@@ -468,7 +476,9 @@ pub async fn update_monitor(
     };
 
     let api = ctx.monitors_api();
-    let result = api.update_monitor(monitor_id.0, &request).await;
+    let result = api
+        .update_monitor_clearing(monitor_id.0, &request, &clear_options)
+        .await;
 
     tool_response_with_fields!(
         result,

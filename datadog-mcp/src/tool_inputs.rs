@@ -7,11 +7,42 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+mod alerting;
+mod apm;
+mod automation;
+mod cases;
+mod common;
+mod error_tracking;
+mod logs_config;
+mod metrics_config;
+mod network;
+mod notebooks;
+mod platform;
+mod rum;
+mod security;
+mod software_delivery;
+
+pub use alerting::*;
+pub use apm::*;
+pub use automation::*;
+pub use cases::*;
+pub use common::*;
+pub use error_tracking::*;
+pub use logs_config::*;
+pub use metrics_config::*;
+pub use network::*;
+pub use notebooks::*;
+pub use platform::*;
+pub use rum::*;
+pub use security::*;
+pub use software_delivery::*;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DatabaseSampleType {
     Activity,
     Plan,
+    Deadlocks,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
@@ -35,11 +66,27 @@ pub struct SearchDatabaseQuerySamplesInput {
     #[schemars(description = "End time in Unix seconds (not milliseconds)")]
     pub to_timestamp: i64,
     #[schemars(
-        description = "activity for active-session/query snapshots (default); plan for explain-plan samples"
+        description = "activity for active-session/query snapshots (default); plan for explain-plan samples; deadlocks for SQL Server deadlock events including XML graphs, victims, survivors, and lock resources"
     )]
     pub sample_type: Option<DatabaseSampleType>,
     #[schemars(
         description = "Maximum newest records to return, 1–1000; default 100. One bounded page; narrow filters or time range for more."
+    )]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SearchDatabaseDeadlocksInput {
+    #[schemars(
+        description = "DBM search filter, e.g. @database_instance:server env:test, @victims.spid:118, @survivors.spid:101, or @resources.object_name:*KBETBNT2. Empty matches all deadlocks. The dbm_type:deadlocks filter is applied automatically."
+    )]
+    pub query: String,
+    #[schemars(description = "Start time in Unix seconds (not milliseconds)")]
+    pub from_timestamp: i64,
+    #[schemars(description = "End time in Unix seconds (not milliseconds)")]
+    pub to_timestamp: i64,
+    #[schemars(
+        description = "Maximum newest deadlock events to return, 1–1000; default 100. One bounded page; narrow filters or time range for more."
     )]
     pub limit: Option<u32>,
 }
@@ -174,8 +221,14 @@ pub struct UpdateMonitorInput {
     pub message: Option<String>,
     #[schemars(description = "Tags applied to the monitor")]
     pub tags: Option<Vec<String>>,
-    #[schemars(description = "Monitor options")]
+    #[schemars(
+        description = "Monitor options. Omitted and null fields keep the monitor's current setting"
+    )]
     pub options: Option<MonitorOptions>,
+    #[schemars(
+        description = "Dotted option paths to remove from the monitor, for example [\"thresholds.warning\"]. Applied after options; null in options never clears a setting"
+    )]
+    pub clear_options: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -737,6 +790,23 @@ mod tests {
     }
 
     #[test]
+    fn test_update_monitor_input_recovery_thresholds_and_clear_options() {
+        let json = r#"{
+            "monitor_id": 12345,
+            "options": {"thresholds": {"critical": 4, "critical_recovery": 2}},
+            "clear_options": ["thresholds.warning"]
+        }"#;
+
+        let input: UpdateMonitorInput = serde_json::from_str(json).unwrap();
+
+        let options: datadog_api::models::MonitorOptions = input.options.unwrap().into();
+        let thresholds = options.thresholds.unwrap();
+        assert_eq!(thresholds.critical_recovery, Some(2.0));
+        assert_eq!(thresholds.warning_recovery, None);
+        assert_eq!(input.clear_options.unwrap(), ["thresholds.warning"]);
+    }
+
+    #[test]
     fn test_search_logs_input_with_limit() {
         let input = SearchLogsInput {
             query: "service:api status:error".to_string(),
@@ -862,6 +932,10 @@ pub struct MonitorThresholds {
     pub warning: Option<f64>,
     #[serde(rename = "ok")]
     pub ok: Option<f64>,
+    #[schemars(description = "Value the monitor must cross back over to leave Alert")]
+    pub critical_recovery: Option<f64>,
+    #[schemars(description = "Value the monitor must cross back over to leave Warn")]
+    pub warning_recovery: Option<f64>,
 }
 
 impl From<MonitorThresholds> for datadog_api::models::MonitorThresholds {
@@ -870,6 +944,8 @@ impl From<MonitorThresholds> for datadog_api::models::MonitorThresholds {
             critical: src.critical,
             warning: src.warning,
             ok: src.ok,
+            critical_recovery: src.critical_recovery,
+            warning_recovery: src.warning_recovery,
             ..Default::default()
         }
     }

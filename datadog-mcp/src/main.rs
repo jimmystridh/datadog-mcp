@@ -10,7 +10,7 @@ use datadog_mcp::{
     cache::{default_cache_dir, CacheStore},
     output::OutputFormat,
     server::DatadogMcpServer,
-    state::{AccessMode, ServerOptions, ServerState},
+    state::{AccessMode, ServerOptions, ServerState, Toolsets},
 };
 use rmcp::{transport::stdio, ServiceExt};
 use tracing::info;
@@ -45,6 +45,10 @@ struct Args {
     /// Maximum response-cache size in MiB; oldest files are removed first
     #[arg(long, default_value_t = 100)]
     cache_max_mib: u64,
+
+    /// Comma-separated toolsets to register (e.g. core,apm,logs), or all
+    #[arg(long, default_value = "all", value_parser = Toolsets::parse)]
+    toolsets: Toolsets,
 }
 
 fn parse_format(s: &str) -> Result<OutputFormat, String> {
@@ -117,6 +121,7 @@ async fn main() -> Result<()> {
                 AccessMode::ReadOnly
             },
             cache,
+            toolsets: args.toolsets,
         },
     );
     info!("Server state initialized");

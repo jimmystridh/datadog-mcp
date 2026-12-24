@@ -62,6 +62,54 @@ async fn database_plan_samples_and_permission_errors() {
 }
 
 #[tokio::test]
+async fn database_deadlocks_preserve_graph_and_constrain_search() {
+    let server = MockServer::start().await;
+    let response = serde_json::json!({"result":{"events":[{"event":{"custom":{
+        "xml":"<deadlock><victim-list><victimProcess id=\"victim\"/></victim-list></deadlock>",
+        "victims":[{"spid":118,"process_id":"victim","statement":"SELECT MAX(id) FROM payments"}],
+        "survivors":[{"spid":101,"process_id":"survivor","isolation_level":"serializable (4)"}],
+        "resources":[{"object_name":"payments","owners":[{"spid":101,"mode":"RangeX-X"}],"waiters":[{"spid":118,"mode":"RangeX-X"}]}],
+        "future_attribute":{"preserved":true}
+    }}}],"paging":{"after":"opaque"}}});
+    for (query, expected) in [
+        ("", "dbm_type:deadlocks"),
+        (
+            "env:test OR env:stage",
+            "(env:test OR env:stage) AND dbm_type:deadlocks",
+        ),
+    ] {
+        Mock::given(method("POST"))
+            .and(path("/api/v1/logs-analytics/list"))
+            .and(query_param("type", "databasequery"))
+            .and(header("DD-API-KEY", "test_api_key"))
+            .and(header("DD-APPLICATION-KEY", "test_app_key"))
+            .and(body_json(serde_json::json!({"list":{
+                "indexes":["databasequery"], "limit":10,
+                "search":{"query":expected},
+                "sorts":[{"time":{"order":"desc"}}],
+                "time":{"from":1700000000000_i64,"to":1700000600000_i64}
+            }})))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let api = DatabaseMonitoringApi::new(create_test_client(&server).await);
+        assert_eq!(
+            api.search_samples(
+                query,
+                DatabaseSampleType::Deadlocks,
+                1700000000,
+                1700000600,
+                10
+            )
+            .await
+            .unwrap(),
+            response
+        );
+    }
+}
+
+#[tokio::test]
 async fn database_query_metrics_rank_signatures_with_scalar_api() {
     let server = MockServer::start().await;
     let query = "sum:sqlserver.queries.time{env:prod} by {query_signature,database_instance}";

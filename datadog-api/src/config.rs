@@ -127,7 +127,13 @@ fn default_site() -> String {
 }
 
 fn default_unstable_operations() -> Vec<String> {
-    vec!["incidents".to_string()]
+    [
+        "incidents",
+        "/api/v2/deployment_gates",
+        "/api/v2/cost/recommendations",
+    ]
+    .map(String::from)
+    .to_vec()
 }
 
 impl DatadogConfig {

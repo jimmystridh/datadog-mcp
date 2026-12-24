@@ -258,6 +258,86 @@ async fn monitor_option_patch_preserves_routing_and_unspecified_settings() {
 }
 
 #[tokio::test]
+async fn monitor_update_clears_requested_option_paths_and_keeps_the_rest() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/monitor/12345"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id":12345, "options":{
+                "renotify_interval":60,"on_missing_data":"resolve","renotify_statuses":["alert"],
+                "thresholds":{"critical":4,"warning":2}
+            }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/v1/monitor/12345"))
+        .and(body_json(serde_json::json!({"options":{
+            "renotify_interval":60,"on_missing_data":"resolve","renotify_statuses":["alert"],
+            "thresholds":{"critical":4,"critical_recovery":2.0}
+        }})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id":12345})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let api = MonitorsApi::new(create_test_client(&server).await);
+    let update = MonitorUpdateRequest {
+        name: None,
+        query: None,
+        message: None,
+        tags: None,
+        options: Some(MonitorOptions {
+            thresholds: Some(MonitorThresholds {
+                critical_recovery: Some(2.0),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+    };
+    api.update_monitor_clearing(12345, &update, &["thresholds.warning".to_string()])
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn monitor_update_can_clear_options_without_other_changes() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/monitor/12345"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id":12345, "options":{"renotify_interval":60,"thresholds":{"critical":4,"warning":2}}
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/v1/monitor/12345"))
+        .and(body_json(serde_json::json!({"options":{
+            "renotify_interval":60,"thresholds":{"critical":4}
+        }})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id":12345})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let api = MonitorsApi::new(create_test_client(&server).await);
+    let update = MonitorUpdateRequest {
+        name: None,
+        query: None,
+        message: None,
+        tags: None,
+        options: None,
+    };
+    api.update_monitor_clearing(
+        12345,
+        &update,
+        &["thresholds.warning".to_string(), "no.such.path".to_string()],
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn test_monitors_api_resolve_exact_group() {
     let mock_server = MockServer::start().await;
     let group_name = "database_instance:old.example,env:prod";

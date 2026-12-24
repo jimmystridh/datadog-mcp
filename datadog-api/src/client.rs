@@ -11,6 +11,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::time::Instant;
 use tracing::{debug, error, trace, warn};
 
+const NO_QUERY: [(&str, &str); 0] = [];
+
 fn sanitize_log_message(message: &str) -> String {
     use regex::regex;
 
@@ -355,7 +357,9 @@ impl DatadogClient {
         if status.is_success() {
             trace!("Successful response with status: {status}");
             let body = self.read_response_body(response).await?;
-            serde_json::from_slice(&body).map_err(Error::JsonError)
+            // Some write endpoints answer 200/204 without a body; decode it as JSON null.
+            let body: &[u8] = if body.is_empty() { b"null" } else { &body };
+            serde_json::from_slice(body).map_err(Error::JsonError)
         } else {
             Err(Self::api_error(response).await)
         }
@@ -434,7 +438,22 @@ impl DatadogClient {
         endpoint: &str,
         body: &B,
     ) -> Result<T> {
-        self.post_search_at(&self.config.base_url(), endpoint, body)
+        self.post_search_at(&self.config.base_url(), endpoint, &NO_QUERY, body)
+            .await
+    }
+
+    /// POST a read-only search request with query-string parameters and transient retries.
+    pub async fn post_search_with_query<
+        T: DeserializeOwned,
+        Q: serde::Serialize,
+        B: serde::Serialize,
+    >(
+        &self,
+        endpoint: &str,
+        query: &Q,
+        body: &B,
+    ) -> Result<T> {
+        self.post_search_at(&self.config.base_url(), endpoint, query, body)
             .await
     }
 
@@ -444,14 +463,15 @@ impl DatadogClient {
         endpoint: &str,
         body: &B,
     ) -> Result<T> {
-        self.post_search_at(&self.config.app_base_url(), endpoint, body)
+        self.post_search_at(&self.config.app_base_url(), endpoint, &NO_QUERY, body)
             .await
     }
 
-    async fn post_search_at<T: DeserializeOwned, B: serde::Serialize>(
+    async fn post_search_at<T: DeserializeOwned, Q: serde::Serialize, B: serde::Serialize>(
         &self,
         origin: &str,
         endpoint: &str,
+        query: &Q,
         body: &B,
     ) -> Result<T> {
         let url = format!("{origin}{endpoint}");
@@ -461,6 +481,7 @@ impl DatadogClient {
                 self.add_operation_headers(
                     self.client
                         .post(&url)
+                        .query(query)
                         .body(json_body.clone())
                         .header(header::CONTENT_TYPE, "application/json"),
                     endpoint,

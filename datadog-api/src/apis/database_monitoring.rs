@@ -1,5 +1,6 @@
-//! Documented DBM query metrics, activity samples, and explain-plan samples.
+//! DBM query metrics, activity samples, explain-plan samples, and deadlock events.
 //! https://docs.datadoghq.com/database_monitoring/guide/build_apps_with_dbm_api/
+//! Deadlocks use the same list endpoint with the SQL Server collector's `dbm_type:deadlocks`.
 
 use crate::{DatadogClient, Error, Result};
 use serde::{Deserialize, Serialize};
@@ -10,6 +11,7 @@ use serde_json::{json, Value};
 pub enum DatabaseSampleType {
     Activity,
     Plan,
+    Deadlocks,
 }
 
 impl DatabaseSampleType {
@@ -17,6 +19,7 @@ impl DatabaseSampleType {
         match self {
             Self::Activity => "activity",
             Self::Plan => "plan",
+            Self::Deadlocks => "deadlocks",
         }
     }
 }

@@ -7,12 +7,16 @@
 use anyhow::Result;
 use datadog_api::{
     apis::{
-        DashboardsApi, DatabaseMonitoringApi, DowntimesApi, EventsApi, IncidentsApi,
-        InfrastructureApi, LogsApi, MetricsApi, MonitorsApi, NotebooksApi, SLOsApi, SecurityApi,
-        SlackApi, SyntheticsApi, TeamsApi, UsersApi,
+        AlertingApi, AnalyticsApi, ApmApi, CasesApi, DashboardsApi, DatabaseMonitoringApi,
+        DowntimesApi, ErrorTrackingApi, EventsApi, ExperimentsApi, FeatureFlagsApi, IncidentsApi,
+        InfrastructureApi, LogsApi, LogsConfigApi, MetricsApi, MetricsConfigApi, MonitorsApi,
+        NetworkApi, NotebooksApi, ObservabilityPipelinesApi, PlatformApi, ReferenceTablesApi,
+        RumApi, SLOsApi, SecurityApi, SlackApi, SoftwareDeliveryApi, SyntheticsApi, TeamsApi,
+        UsersApi, WorkflowsApi,
     },
     DatadogClient, DatadogConfig,
 };
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use tokio::sync::OnceCell;
 use tracing::info;
@@ -33,17 +37,76 @@ impl AccessMode {
     }
 }
 
+/// Tool groups that can be enabled independently, named after Datadog's MCP toolsets.
+pub const TOOLSETS: &[&str] = &[
+    "core",
+    "alerting",
+    "analytics",
+    "apm",
+    "cases",
+    "error-tracking",
+    "experiments",
+    "feature-flags",
+    "logs",
+    "metrics",
+    "networks",
+    "notebooks",
+    "observability-pipelines",
+    "reference-tables",
+    "rum",
+    "security",
+    "software-delivery",
+    "workflows",
+];
+
+/// The toolsets whose tools the server registers; every toolset by default.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Toolsets {
+    enabled: Option<BTreeSet<String>>,
+}
+
+impl Toolsets {
+    /// Parses `all` or a comma-separated list of names from [`TOOLSETS`].
+    pub fn parse(list: &str) -> std::result::Result<Self, String> {
+        let names: BTreeSet<String> = list
+            .split(',')
+            .map(|name| name.trim().to_lowercase())
+            .filter(|name| !name.is_empty())
+            .collect();
+        if names.is_empty() || names.contains("all") {
+            return Ok(Self::default());
+        }
+        if let Some(unknown) = names.iter().find(|name| !TOOLSETS.contains(&name.as_str())) {
+            return Err(format!(
+                "unknown toolset '{unknown}'; valid toolsets: all, {}",
+                TOOLSETS.join(", ")
+            ));
+        }
+        Ok(Self {
+            enabled: Some(names),
+        })
+    }
+
+    pub fn includes(&self, toolset: &str) -> bool {
+        self.enabled
+            .as_ref()
+            .is_none_or(|enabled| enabled.contains(toolset))
+    }
+}
+
 pub struct ServerState {
     context: OnceCell<ToolContext>,
     output_format: OutputFormat,
     cache: CacheStore,
     access_mode: AccessMode,
+    toolsets: Toolsets,
 }
 
 #[derive(Debug, Clone)]
 pub struct ServerOptions {
     pub access_mode: AccessMode,
     pub cache: CacheStore,
+    pub toolsets: Toolsets,
 }
 
 impl Default for ServerOptions {
@@ -51,6 +114,7 @@ impl Default for ServerOptions {
         Self {
             access_mode: AccessMode::ReadOnly,
             cache: CacheStore::disabled(),
+            toolsets: Toolsets::default(),
         }
     }
 }
@@ -150,6 +214,70 @@ impl ToolContext {
     pub fn slack_api(&self) -> SlackApi {
         SlackApi::new((*self.client).clone())
     }
+
+    pub fn alerting_api(&self) -> AlertingApi {
+        AlertingApi::new((*self.client).clone())
+    }
+
+    pub fn analytics_api(&self) -> AnalyticsApi {
+        AnalyticsApi::new((*self.client).clone())
+    }
+
+    pub fn apm_api(&self) -> ApmApi {
+        ApmApi::new((*self.client).clone())
+    }
+
+    pub fn cases_api(&self) -> CasesApi {
+        CasesApi::new((*self.client).clone())
+    }
+
+    pub fn error_tracking_api(&self) -> ErrorTrackingApi {
+        ErrorTrackingApi::new((*self.client).clone())
+    }
+
+    pub fn experiments_api(&self) -> ExperimentsApi {
+        ExperimentsApi::new((*self.client).clone())
+    }
+
+    pub fn feature_flags_api(&self) -> FeatureFlagsApi {
+        FeatureFlagsApi::new((*self.client).clone())
+    }
+
+    pub fn logs_config_api(&self) -> LogsConfigApi {
+        LogsConfigApi::new((*self.client).clone())
+    }
+
+    pub fn metrics_config_api(&self) -> MetricsConfigApi {
+        MetricsConfigApi::new((*self.client).clone())
+    }
+
+    pub fn network_api(&self) -> NetworkApi {
+        NetworkApi::new((*self.client).clone())
+    }
+
+    pub fn observability_pipelines_api(&self) -> ObservabilityPipelinesApi {
+        ObservabilityPipelinesApi::new((*self.client).clone())
+    }
+
+    pub fn platform_api(&self) -> PlatformApi {
+        PlatformApi::new((*self.client).clone())
+    }
+
+    pub fn reference_tables_api(&self) -> ReferenceTablesApi {
+        ReferenceTablesApi::new((*self.client).clone())
+    }
+
+    pub fn rum_api(&self) -> RumApi {
+        RumApi::new((*self.client).clone())
+    }
+
+    pub fn software_delivery_api(&self) -> SoftwareDeliveryApi {
+        SoftwareDeliveryApi::new((*self.client).clone())
+    }
+
+    pub fn workflows_api(&self) -> WorkflowsApi {
+        WorkflowsApi::new((*self.client).clone())
+    }
 }
 
 impl ServerState {
@@ -179,6 +307,7 @@ impl ServerState {
             output_format,
             cache: options.cache,
             access_mode: options.access_mode,
+            toolsets: options.toolsets,
         })
     }
 
@@ -192,6 +321,7 @@ impl ServerState {
             output_format,
             cache: options.cache,
             access_mode: options.access_mode,
+            toolsets: options.toolsets,
         }
     }
 
@@ -223,6 +353,10 @@ impl ServerState {
 
     pub const fn access_mode(&self) -> AccessMode {
         self.access_mode
+    }
+
+    pub const fn toolsets(&self) -> &Toolsets {
+        &self.toolsets
     }
 
     pub const fn output_format(&self) -> OutputFormat {
@@ -306,6 +440,17 @@ mod tests {
         let _ = ctx.notebooks_api();
         let _ = ctx.teams_api();
         let _ = ctx.users_api();
+    }
+
+    #[test]
+    fn toolsets_parse_names_and_reject_unknown_ones() {
+        let all = Toolsets::parse("all").unwrap();
+        assert!(all.includes("apm") && all.includes("core"));
+        let selected = Toolsets::parse(" Core, apm ").unwrap();
+        assert!(selected.includes("core") && selected.includes("apm"));
+        assert!(!selected.includes("rum"));
+        assert!(Toolsets::parse("core,unknown").is_err());
+        assert_eq!(Toolsets::parse("").unwrap(), Toolsets::default());
     }
 
     #[test]

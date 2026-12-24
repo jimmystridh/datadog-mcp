@@ -1,10 +1,9 @@
 //! MCP Server implementation for Datadog
 //!
-//! This module defines the MCP server that exposes Datadog tools.
-//! Tools are organized by domain but must remain in a single impl block
-//! due to rmcp's `#[tool_router]` macro requirements.
+//! This module defines the MCP server that exposes Datadog tools. The original
+//! tools live in this file's `#[tool_router]` block; each additional toolset has
+//! its own named router in a submodule, and `new` merges the enabled ones.
 
-use crate::response::{render_tool_error, render_tool_result};
 use crate::state::ServerState;
 use crate::tool_inputs::*;
 use crate::tools;
@@ -20,8 +19,11 @@ use std::sync::Arc;
 macro_rules! tool_call {
     ($self:ident, $func:expr) => {{
         match $self.state.initialize_tool_context().await {
-            Ok(context) => Ok(render_tool_result($func.await, &context).await),
-            Err(error) => Ok(render_tool_error(error, $self.state.output_format())),
+            Ok(context) => Ok($crate::response::render_tool_result($func.await, &context).await),
+            Err(error) => Ok($crate::response::render_tool_error(
+                error,
+                $self.state.output_format(),
+            )),
         }
     }};
 }
@@ -32,12 +34,26 @@ macro_rules! write_tool_call {
             let error = anyhow::anyhow!(
                 "this tool is disabled because the server is running in read-only mode; restart with --allow-write to enable Datadog mutations"
             );
-            Ok(render_tool_error(error, $self.state.output_format()))
+            Ok($crate::response::render_tool_error(error, $self.state.output_format()))
         } else {
             tool_call!($self, $func)
         }
     }};
 }
+
+mod alerting;
+mod apm;
+mod automation;
+mod cases;
+mod error_tracking;
+mod logs_config;
+mod metrics_config;
+mod network;
+mod notebooks;
+mod platform;
+mod rum;
+mod security;
+mod software_delivery;
 
 #[derive(Clone)]
 pub struct DatadogMcpServer {
@@ -49,9 +65,13 @@ pub struct DatadogMcpServer {
 #[tool_router]
 impl DatadogMcpServer {
     pub fn new(state: ServerState) -> Self {
+        let tool_router = Self::toolset_routers()
+            .into_iter()
+            .filter(|(toolset, _)| state.toolsets().includes(toolset))
+            .fold(ToolRouter::new(), |merged, (_, router)| merged + router);
         Self {
             state: Arc::new(state),
-            tool_router: Self::tool_router(),
+            tool_router,
         }
     }
 
@@ -68,12 +88,20 @@ impl DatadogMcpServer {
     // METRICS
     // ============================================================================
 
-    #[tool(description = "Search Database Monitoring active-session/query samples or explain-plan samples. Returns full SQL statements, session IDs, users, applications, wait events, blocking and transaction attributes when collected. Uses API keys and the databasequery index; requires an unscoped application key. Results are newest first, one bounded page, and are historical samples rather than a live SQL connection.", annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = true))]
+    #[tool(description = "Search Database Monitoring active-session/query samples, explain-plan samples, or SQL Server deadlock events (sample_type: deadlocks). Returns full event attributes, including SQL statements, session details, and XML deadlock graphs when collected. For deadlock investigations prefer search_database_deadlocks. Uses API keys and the databasequery index; requires an unscoped application key. Results are newest first, one bounded page, and historical rather than a live SQL connection.", annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = true))]
     pub async fn search_database_query_samples(
         &self,
         Parameters(input): Parameters<SearchDatabaseQuerySamplesInput>,
     ) -> Result<CallToolResult, ErrorData> {
         tool_call!(self, tools::search_database_query_samples(self.state.tool_context(), input))
+    }
+
+    #[tool(description = "Search SQL Server Database Monitoring deadlock events and retrieve their full XML graphs, victims, survivors, SQL statements, query signatures, isolation levels, and lock resources when collected. Filter with @database_instance:<server>, env:<environment>, or victim/survivor attributes. Uses API keys, the databasequery index, and dbm_type:deadlocks; requires an unscoped application key and deadlock collection enabled. Returns one bounded page, newest first; narrow filters or time range for more. Empty results do not establish whether collection is enabled or a graph was retained outside the search window.", annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = true))]
+    pub async fn search_database_deadlocks(
+        &self,
+        Parameters(input): Parameters<SearchDatabaseDeadlocksInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_call!(self, tools::search_database_deadlocks(self.state.tool_context(), input))
     }
 
     #[tool(description = "Rank Database Monitoring query signatures by total duration, executions, or another DBM metric over a time window. Uses the scalar metrics API; returned group and number columns share row indices. Filter database_instance and group by query_signature, then use search_database_query_samples to retrieve SQL statements and session details for a signature.", annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = true))]
@@ -190,15 +218,7 @@ impl DatadogMcpServer {
     ) -> Result<CallToolResult, ErrorData> {
         write_tool_call!(
             self,
-            tools::update_monitor(
-                self.state.tool_context(),
-                input.monitor_id,
-                input.name,
-                input.query,
-                input.message,
-                input.tags,
-                input.options,
-            )
+            tools::update_monitor(self.state.tool_context(), input)
         )
     }
 
@@ -723,6 +743,35 @@ impl DatadogMcpServer {
     }
 }
 
+impl DatadogMcpServer {
+    fn toolset_routers() -> Vec<(&'static str, ToolRouter<Self>)> {
+        vec![
+            ("core", Self::tool_router()),
+            ("core", Self::platform_router()),
+            ("alerting", Self::alerting_router()),
+            ("apm", Self::apm_router()),
+            ("error-tracking", Self::error_tracking_router()),
+            ("logs", Self::logs_router()),
+            ("metrics", Self::metrics_router()),
+            ("notebooks", Self::notebooks_router()),
+            ("rum", Self::rum_router()),
+            ("security", Self::security_router()),
+            ("software-delivery", Self::software_delivery_router()),
+            ("cases", Self::cases_router()),
+            ("workflows", Self::workflows_router()),
+            ("reference-tables", Self::reference_tables_router()),
+            ("feature-flags", Self::feature_flags_router()),
+            ("experiments", Self::experiments_router()),
+            ("networks", Self::networks_router()),
+            (
+                "observability-pipelines",
+                Self::observability_pipelines_router(),
+            ),
+            ("analytics", Self::analytics_router()),
+        ]
+    }
+}
+
 // ============================================================================
 // SERVER HANDLER
 // ============================================================================
@@ -738,6 +787,7 @@ impl ServerHandler for DatadogMcpServer {}
 mod tests {
     use super::*;
     use crate::output::OutputFormat;
+    use crate::state::{ServerOptions, Toolsets};
     use datadog_api::DatadogConfig;
     use rmcp::model::ProtocolVersion;
     use wiremock::{
@@ -758,7 +808,22 @@ mod tests {
         assert_eq!(info.protocol_version, ProtocolVersion::LATEST);
         assert!(info.capabilities.tools.is_some());
         assert!(info.instructions.is_some());
-        assert!(server.tool_router.list_all().len() >= 49);
+        assert_eq!(server.tool_router.list_all().len(), 205);
+    }
+
+    #[tokio::test]
+    async fn toolset_selection_limits_registered_tools() {
+        let options = ServerOptions {
+            toolsets: Toolsets::parse("core,apm").unwrap(),
+            ..ServerOptions::default()
+        };
+        let server = DatadogMcpServer::new(ServerState::deferred(OutputFormat::Json, options));
+
+        assert!(server.tool_router.get("get_monitor").is_some());
+        assert!(server.tool_router.get("search_events").is_some());
+        assert!(server.tool_router.get("search_spans").is_some());
+        assert!(server.tool_router.get("search_rum_events").is_none());
+        assert!(server.tool_router.get("list_log_pipelines").is_none());
     }
 
     #[tokio::test]
@@ -808,6 +873,67 @@ mod tests {
             "update_slack_channel",
             "delete_slack_channel",
             "cleanup_cache",
+            "add_case_comment",
+            "cancel_experiment",
+            "cancel_workflow_instance",
+            "conclude_experiment",
+            "create_case",
+            "create_case_project",
+            "create_derived_metric",
+            "create_experiment",
+            "create_feature_flag",
+            "create_notebook",
+            "create_observability_pipeline",
+            "create_reference_table",
+            "create_workflow",
+            "delete_apm_retention_filter",
+            "delete_derived_metric",
+            "delete_log_archive",
+            "delete_log_index",
+            "delete_log_pipeline",
+            "delete_notebook",
+            "delete_observability_pipeline",
+            "delete_rum_metric",
+            "delete_rum_operation",
+            "delete_rum_retention_filter",
+            "delete_security_detection_rule",
+            "delete_security_suppression",
+            "delete_waf_custom_rule",
+            "delete_waf_exclusion_filter",
+            "delete_workflow",
+            "execute_workflow",
+            "link_cases",
+            "manage_metric_tag_configuration",
+            "move_log_archive",
+            "move_log_index",
+            "move_log_pipeline",
+            "mute_security_findings",
+            "reorder_apm_retention_filters",
+            "reorder_rum_retention_filters",
+            "set_feature_flag_environment_state",
+            "start_experiment",
+            "triage_security_signals",
+            "unlink_cases",
+            "update_case",
+            "update_derived_metric",
+            "update_error_tracking_issue",
+            "update_feature_flag_allocations",
+            "update_flaky_test_states",
+            "update_notebook",
+            "update_observability_pipeline",
+            "update_workflow",
+            "upsert_apm_retention_filter",
+            "upsert_log_archive",
+            "upsert_log_index",
+            "upsert_log_pipeline",
+            "upsert_reference_table_rows",
+            "upsert_rum_metric",
+            "upsert_rum_operation",
+            "upsert_rum_retention_filter",
+            "upsert_security_detection_rule",
+            "upsert_security_suppression",
+            "upsert_waf_custom_rule",
+            "upsert_waf_exclusion_filter",
         ];
         for tool in server.tool_router.list_all() {
             let annotations = tool

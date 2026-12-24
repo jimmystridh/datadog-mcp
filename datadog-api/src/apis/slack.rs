@@ -1,5 +1,5 @@
+use super::request::encode_path_segment;
 use crate::{client::DatadogClient, models::SlackIntegrationChannel, Result};
-use std::fmt::Write;
 
 /// API client for Datadog Slack integration channel configuration.
 pub struct SlackApi {
@@ -68,18 +68,6 @@ fn channel_endpoint(account_name: &str, channel_name: &str) -> String {
         channels_endpoint(account_name),
         encode_path_segment(channel_name)
     )
-}
-
-fn encode_path_segment(value: &str) -> String {
-    let mut encoded = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            encoded.push(char::from(byte));
-        } else {
-            write!(&mut encoded, "%{byte:02X}").expect("writing to a String cannot fail");
-        }
-    }
-    encoded
 }
 
 #[cfg(test)]

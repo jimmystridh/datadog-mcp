@@ -88,6 +88,23 @@ pub fn validate_monitor_name(name: &str) -> Result<(), ValidationError> {
     }
 }
 
+/// Validate a dotted monitor option path such as `thresholds.warning`.
+pub fn validate_monitor_option_path(path: &str) -> Result<(), ValidationError> {
+    let well_formed = path.split('.').all(|segment| {
+        !segment.is_empty()
+            && segment
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    });
+    if well_formed {
+        Ok(())
+    } else {
+        Err(ValidationError::Custom(format!(
+            "Invalid option path '{path}'. Use dotted lowercase option names such as thresholds.warning"
+        )))
+    }
+}
+
 /// Validate an exact monitor group target for the legacy resolve operation.
 pub fn validate_monitor_group_name(group_name: &str) -> Result<(), ValidationError> {
     if group_name.trim().is_empty() {
@@ -204,6 +221,18 @@ mod tests {
         assert!(validate_monitor_name("My Monitor").is_ok());
         assert!(validate_monitor_name("  ").is_err());
         assert!(validate_monitor_name("").is_err());
+    }
+
+    #[test]
+    fn test_validate_monitor_option_path() {
+        assert!(validate_monitor_option_path("thresholds.warning").is_ok());
+        assert!(validate_monitor_option_path("renotify_interval").is_ok());
+        assert!(validate_monitor_option_path("").is_err());
+        assert!(validate_monitor_option_path("thresholds.").is_err());
+        assert!(validate_monitor_option_path(".warning").is_err());
+        assert!(validate_monitor_option_path("thresholds..warning").is_err());
+        assert!(validate_monitor_option_path("Thresholds.Warning").is_err());
+        assert!(validate_monitor_option_path("thresholds/warning").is_err());
     }
 
     #[test]

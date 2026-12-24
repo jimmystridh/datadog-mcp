@@ -105,12 +105,28 @@ impl MonitorsApi {
         monitor_id: i64,
         update: &MonitorUpdateRequest,
     ) -> Result<Monitor> {
+        self.update_monitor_clearing(monitor_id, update, &[]).await
+    }
+
+    /// Updates a monitor like [`Self::update_monitor`], then removes each dotted option path
+    /// (for example `thresholds.warning`) from the merged options. A null in `update` keeps the
+    /// current setting, so removal has to be requested explicitly.
+    pub async fn update_monitor_clearing(
+        &self,
+        monitor_id: i64,
+        update: &MonitorUpdateRequest,
+        clear_options: &[String],
+    ) -> Result<Monitor> {
         let endpoint = format!("/api/v1/monitor/{}", monitor_id);
         let mut body = serde_json::to_value(update)?;
         body.as_object_mut()
             .expect("monitor update is an object")
             .retain(|_, value| !value.is_null());
-        if let Some(patch) = body.get("options").cloned() {
+        if body.get("options").is_some() || !clear_options.is_empty() {
+            let patch = body
+                .get("options")
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({}));
             let current: serde_json::Value = self.client.get(&endpoint).await?;
             let mut options = current
                 .get("options")
@@ -120,6 +136,9 @@ impl MonitorsApi {
                     crate::Error::InvalidResponse("Monitor response is missing options".into())
                 })?;
             merge_monitor_options(&mut options, &patch);
+            for path in clear_options {
+                remove_option_path(&mut options, path);
+            }
             body["options"] = options;
         }
         self.client.put(&endpoint, &body).await
@@ -168,5 +187,23 @@ fn merge_monitor_options(current: &mut serde_json::Value, patch: &serde_json::Va
                 current.insert(key.clone(), value.clone());
             }
         }
+    }
+}
+
+fn remove_option_path(options: &mut serde_json::Value, path: &str) {
+    let mut segments = path.split('.').peekable();
+    let mut node = options;
+    while let Some(segment) = segments.next() {
+        let Some(object) = node.as_object_mut() else {
+            return;
+        };
+        if segments.peek().is_none() {
+            object.remove(segment);
+            return;
+        }
+        let Some(child) = object.get_mut(segment) else {
+            return;
+        };
+        node = child;
     }
 }

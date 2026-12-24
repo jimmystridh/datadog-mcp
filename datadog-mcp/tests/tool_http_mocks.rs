@@ -45,5 +45,7 @@ mod queries;
 mod resources;
 #[path = "tool_http/slack.rs"]
 mod slack;
+#[path = "tool_http/toolsets.rs"]
+mod toolsets;
 #[path = "tool_http/validation.rs"]
 mod validation;

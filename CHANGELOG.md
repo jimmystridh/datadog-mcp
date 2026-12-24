@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- 155 tools covering the public-API parts of Datadog's official MCP server, grouped into 17 new
+  toolsets: APM spans and traces, log analytics and configuration, RUM, Error Tracking, security
+  signals, rules, findings, and WAF, CI and Test Optimization, DORA, code coverage, deployment gates,
+  Case Management, Workflow Automation, reference tables, feature flags, experiments, network
+  monitoring, Observability Pipelines, DDSQL, Product Analytics, Cloud Cost recommendations, metric
+  tag management, derived metrics, notebooks, and v2 events, incidents, hosts, processes, catalog,
+  users, and Audit Trail.
+- `--toolsets` registers only the named toolsets (default `all`).
+
 ### Changed
 
 - Updated all Rust dependencies and GitHub Actions to their latest releases.
@@ -21,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved
 
+- `update_monitor` can set `critical_recovery` and `warning_recovery` thresholds and remove options
+  with the new `clear_options` argument (dotted paths such as `thresholds.warning`). Null and omitted
+  option fields still keep the monitor's current setting.
 - Added Slack integration channel CRUD and a monitor notification audit that correlates configured
   channels with static and dynamic `@slack-…` handles. Slack mutations use the existing
   `--allow-write` safety gate; workspace OAuth installation remains outside the API surface.

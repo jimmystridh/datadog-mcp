@@ -11,7 +11,7 @@ A high-performance [Model Context Protocol](https://modelcontextprotocol.io/) (M
 
 ## Highlights
 
-- **49 MCP Tools** — Broad coverage of Datadog's core APIs: metrics, monitors, database monitoring, Slack, dashboards, logs, synthetics, incidents, and more
+- **205 MCP Tools in 18 toolsets** — Metrics, monitors, APM traces, logs, RUM, Error Tracking, database monitoring, security, CI, cases, workflows, Slack, and more; register only the toolsets you need with `--toolsets`
 - **TOON Output Format** — Optional [Token-Oriented Object Notation](https://github.com/toon-format/toon) reduces token usage by 30-60% compared to JSON
 - **Async & Non-blocking** — Built on Tokio for high throughput and responsiveness
 - **Safe Retry** — Read-only requests retry transient failures and honor Datadog rate-limit reset headers; writes are never retried automatically
@@ -74,6 +74,7 @@ DD_PROFILE=default ./target/release/datadog-mcp --store-credentials
 | `--cache-retention-hours` | integer | `24` | Remove older cache files at startup |
 | `--cache-max-mib` | integer | `100` | Bound the cache; remove oldest files first |
 | `--store-credentials` | flag | off | Store env/file credentials in the system keyring and exit |
+| `--toolsets` | comma-separated list | `all` | Register only these toolsets (see [Toolsets](#toolsets)) |
 
 ### Environment Variables
 
@@ -157,6 +158,9 @@ Add to your project's `.mcp.json`:
 
 ## Available Tools
 
+Sections without a toolset name in parentheses belong to the `core` toolset.
+
+
 ### Metrics & Monitoring
 
 | Tool | Description |
@@ -169,7 +173,7 @@ Add to your project's `.mcp.json`:
 | `search_monitors` | Search monitors with pagination and sorting |
 | `get_monitor` | Get monitor configuration, group states, status timestamps, and active matching downtimes |
 | `create_monitor` | Create new monitor |
-| `update_monitor` | Modify existing monitor |
+| `update_monitor` | Modify existing monitor; omitted and null options keep current settings, `clear_options` removes dotted option paths such as `thresholds.warning` |
 | `resolve_monitor_group` | Resolve one exact triggered group using Datadog's legacy endpoint |
 | `delete_monitor` | Remove monitor |
 
@@ -222,9 +226,10 @@ monitor message, so run the audit before deletion.
 | Tool | Description |
 |------|-------------|
 | `get_database_query_metrics` | Rank query signatures by duration, executions, or other DBM metrics |
-| `search_database_query_samples` | Read active-session snapshots or explain-plan samples with full event attributes |
+| `search_database_query_samples` | Read active-session snapshots, explain-plan samples, or deadlock events with full attributes |
+| `search_database_deadlocks` | Retrieve SQL Server deadlock XML graphs, victims, survivors, SQL statements, and lock resources |
 
-These tools use Datadog's [documented DBM API](https://docs.datadoghq.com/database_monitoring/guide/build_apps_with_dbm_api/)
+Query metrics and samples use Datadog's [documented DBM API](https://docs.datadoghq.com/database_monitoring/guide/build_apps_with_dbm_api/)
 with API-key authentication. No browser session is needed. Sample searches require an **unscoped
 application key** because `built_in_features` cannot be assigned to a scoped key, and the caller
 needs Database Monitoring access. Scalar metrics need metric-query permissions. DBM must be
@@ -245,6 +250,21 @@ they do not execute SQL against the database. Each search returns at most `limit
 (default 100, maximum 1000). Narrow the filter or time range for additional records. Raw paging
 metadata is preserved, but resuming a page is not currently supported. SQL statements and plans
 are never written to the optional response cache.
+
+For SQL Server deadlock investigations, use `search_database_deadlocks` with
+`@database_instance:<server> env:test` and Unix-second timestamps. This uses the same
+DBM list endpoint with `dbm_type:deadlocks`, the event type emitted by Datadog's
+[SQL Server collector](https://github.com/DataDog/integrations-core/blob/master/sqlserver/datadog_checks/sqlserver/deadlocks.py).
+This event type is not covered by the public DBM API guide; retrieval has been verified
+against the EU site with API-key authentication. The complete response is preserved, including
+`data.result.events[].event.custom.xml`, `victims`, `survivors`, and `resources` when present.
+These fields contain the graph, process/session IDs, SQL statements, query signatures,
+isolation levels, and lock owners/waiters. The existing sample-search tool also accepts
+`sample_type: "deadlocks"`. Deadlock searches report `deadlock_count` and use the same
+page limits and no-cache policy as query samples. Enable
+[deadlock collection](https://docs.datadoghq.com/database_monitoring/guide/sql_deadlock/)
+on the SQL Server integration; an empty search does not prove that collection is disabled
+or that no graph was retained outside the queried filters and time range.
 
 ### Logs & Events
 
@@ -321,6 +341,171 @@ notice.
 | `analyze_data` | Analyze cached data (summary, stats, trends) |
 | `cleanup_cache` | Remove old cache files |
 
+### APM (`apm`)
+
+| Tool | Description |
+|------|-------------|
+| `search_spans` | Search indexed spans |
+| `aggregate_spans` | Counts, percentiles, or timeseries of spans by facet |
+| `get_trace` | All indexed spans of one trace |
+| `get_apm_services` | Services reporting in an environment |
+| `list_apm_retention_filters` / `get_apm_retention_filter` | Read retention filters |
+| `upsert_apm_retention_filter` / `delete_apm_retention_filter` / `reorder_apm_retention_filters` | Manage retention filters |
+
+### Logs (`logs`)
+
+| Tool | Description |
+|------|-------------|
+| `aggregate_logs` | Counts, statistics, or timeseries of logs by facet |
+| `list_log_pipelines` / `get_log_pipeline` | Read pipelines |
+| `upsert_log_pipeline` / `delete_log_pipeline` / `move_log_pipeline` | Manage pipelines and their order |
+| `list_log_indexes` / `get_log_index` | Read indexes |
+| `upsert_log_index` / `delete_log_index` / `move_log_index` | Manage indexes and their order |
+| `list_log_archives` / `get_log_archive` | Read archives |
+| `upsert_log_archive` / `delete_log_archive` / `move_log_archive` | Manage archives and their order |
+
+### Core Additions (`core`)
+
+| Tool | Description |
+|------|-------------|
+| `search_events` | Search the v2 event stream |
+| `get_incident` / `search_incidents` | Incident details and search |
+| `search_hosts` | Filter, sort, and page hosts |
+| `search_processes` | Live Processes |
+| `search_catalog_entities` | Software Catalog services, datastores, queues, systems, APIs |
+| `search_users` | Find users by email, name, or handle |
+| `search_audit_events` | Audit Trail events |
+
+### Alerting (`alerting`)
+
+| Tool | Description |
+|------|-------------|
+| `validate_monitor` | Validate a monitor definition without creating it |
+| `search_monitor_groups` | Monitor groups across all monitors |
+| `search_slos` | Search SLOs |
+
+### Metrics (`metrics`)
+
+| Tool | Description |
+|------|-------------|
+| `get_metric_tags` | Tag keys and values reported for a metric |
+| `get_metric_volume` / `get_metric_tag_cardinalities` | Series volume and cardinality drivers |
+| `estimate_metric_cardinality` | Estimate a proposed tag configuration |
+| `get_metric_tag_configuration` / `manage_metric_tag_configuration` | Metrics without Limits tag configuration |
+| `get_derived_metric` / `create_derived_metric` / `update_derived_metric` / `delete_derived_metric` | Derived metrics |
+
+### Notebooks (`notebooks`)
+
+| Tool | Description |
+|------|-------------|
+| `search_notebooks` / `get_notebook` | Find and read notebooks |
+| `create_notebook` / `update_notebook` / `delete_notebook` | Manage notebooks |
+
+### RUM (`rum`)
+
+| Tool | Description |
+|------|-------------|
+| `search_rum_events` / `aggregate_rum_events` | Search and aggregate RUM events |
+| `search_rum_applications` | RUM applications and IDs |
+| `search_rum_operations` / `upsert_rum_operation` / `delete_rum_operation` | RUM operations |
+| `search_rum_metrics` / `upsert_rum_metric` / `delete_rum_metric` | RUM-based metrics |
+| `search_rum_retention_filters` / `upsert_rum_retention_filter` / `delete_rum_retention_filter` / `reorder_rum_retention_filters` | Retention filters |
+
+### Error Tracking (`error-tracking`)
+
+| Tool | Description |
+|------|-------------|
+| `search_error_tracking_issues` | Issues from APM, logs, or RUM, ranked |
+| `get_error_tracking_issue` | Issue details |
+| `update_error_tracking_issue` | Change state or assignee |
+
+### Security (`security`)
+
+| Tool | Description |
+|------|-------------|
+| `search_security_signals` / `get_security_signal` | Cloud SIEM and workload security signals |
+| `triage_security_signals` | Bulk state and assignee changes |
+| `get_security_detection_rule` / `validate_security_detection_rule` | Read and validate detection rules |
+| `upsert_security_detection_rule` / `delete_security_detection_rule` | Manage detection rules |
+| `list_security_suppressions` / `get_security_suppression` | Read suppressions |
+| `upsert_security_suppression` / `delete_security_suppression` | Manage suppressions |
+| `search_security_findings` / `mute_security_findings` | Findings search and muting |
+| `get_waf_custom_rules` / `upsert_waf_custom_rule` / `delete_waf_custom_rule` | WAF custom rules |
+| `get_waf_exclusion_filters` / `upsert_waf_exclusion_filter` / `delete_waf_exclusion_filter` | WAF exclusion filters |
+
+### Software Delivery (`software-delivery`)
+
+| Tool | Description |
+|------|-------------|
+| `search_ci_pipeline_events` / `aggregate_ci_pipeline_events` | CI pipeline, stage, and job events |
+| `search_ci_test_events` / `aggregate_ci_test_events` | Test events |
+| `search_flaky_tests` / `update_flaky_test_states` | Flaky test management |
+| `search_dora_deployments` | DORA deployments |
+| `get_code_coverage_summary` / `get_code_coverage_files` | Code coverage |
+| `get_test_optimization_settings` / `get_flaky_tests_management_policies` | Test Optimization settings |
+| `search_deployment_gates` / `get_deployment_gate` / `search_deployment_gate_evaluations` | Deployment gates (preview) |
+
+### Cases, Workflows, Reference Tables, Feature Flags, Experiments
+
+| Tool | Description |
+|------|-------------|
+| `search_cases` / `get_case` / `create_case` / `update_case` / `add_case_comment` | Cases |
+| `list_case_projects` / `get_case_project` / `create_case_project` | Case projects |
+| `get_case_links` / `link_cases` / `unlink_cases` | Case links |
+| `list_workflows` / `get_workflow` / `create_workflow` / `update_workflow` / `delete_workflow` | Workflows |
+| `execute_workflow` / `list_workflow_instances` / `get_workflow_instance` / `cancel_workflow_instance` | Workflow executions |
+| `list_reference_tables` / `get_reference_table` / `create_reference_table` | Reference tables |
+| `list_reference_table_rows` / `get_reference_table_rows` / `upsert_reference_table_rows` | Reference table rows |
+| `list_feature_flags` / `get_feature_flag` / `create_feature_flag` / `list_feature_flag_environments` | Feature flags |
+| `update_feature_flag_allocations` / `set_feature_flag_environment_state` | Flag targeting per environment |
+| `list_experiments` / `get_experiment` / `get_experiment_results` / `get_experiment_diagnostics` | Experiments |
+| `create_experiment` / `start_experiment` / `conclude_experiment` / `cancel_experiment` | Experiment lifecycle |
+
+### Networks, Observability Pipelines, Analytics
+
+| Tool | Description |
+|------|-------------|
+| `search_ndm_devices` / `get_ndm_device` / `search_ndm_interfaces` | Network devices and interfaces |
+| `get_network_connections` / `get_network_dns` | Cloud Network Monitoring aggregates |
+| `list_observability_pipelines` / `get_observability_pipeline` / `validate_observability_pipeline` | Read and validate pipelines |
+| `create_observability_pipeline` / `update_observability_pipeline` / `delete_observability_pipeline` | Manage pipelines |
+| `run_ddsql_query` / `fetch_ddsql_query` | DDSQL queries |
+| `query_product_analytics` | Product Analytics scalar or timeseries queries |
+| `search_cost_recommendations` | Cloud Cost Management recommendations (preview) |
+
+## Toolsets
+
+Every tool belongs to one toolset, named after the matching [Datadog MCP Server](https://docs.datadoghq.com/bits_ai/mcp_server/) toolset where one exists. All toolsets are registered by default; registering fewer keeps tool definitions out of the client's context:
+
+```bash
+datadog-mcp --toolsets core,apm,logs,error-tracking
+```
+
+| Toolset | Covers |
+|---------|--------|
+| `core` | The unlabeled sections under [Available Tools](#available-tools) plus [Core Additions](#core-additions-core) |
+| `alerting` | Monitor validation, monitor group search, SLO search |
+| `apm` | Span search and aggregation, traces, services, retention filters |
+| `logs` | Log aggregation; pipelines, indexes, and archives |
+| `metrics` | Tag inventory, volumes, cardinality, Metrics without Limits, derived metrics |
+| `notebooks` | Notebook search and CRUD |
+| `rum` | RUM events, applications, operations, metrics, retention filters |
+| `error-tracking` | Error Tracking issue search, details, state, and assignment |
+| `security` | Signals, detection rules, suppressions, findings, WAF rules and exclusion filters |
+| `software-delivery` | CI pipeline and test events, flaky tests, DORA, code coverage, Test Optimization, deployment gates |
+| `cases` | Case Management cases, comments, projects, and links |
+| `workflows` | Workflow Automation workflows and executions |
+| `reference-tables` | Reference tables and rows |
+| `feature-flags` | Feature flags, environments, and allocations |
+| `experiments` | Experiment lifecycle, results, and diagnostics |
+| `networks` | Network Device Monitoring and Cloud Network Monitoring aggregates |
+| `observability-pipelines` | Observability Pipelines configuration |
+| `analytics` | DDSQL, Product Analytics, Cloud Cost recommendations |
+
+Tools outside `core` return Datadog's JSON response unchanged in `data`, with a `result_count` and `next_cursor` when the response has them. Event searches take Datadog search syntax and date-math times (`now-15m`) and return 25 records by default (up to 1000). Write tools take resource `attributes` (or a full `definition` for v1 resources) exactly as Datadog's API documents them, and require `--allow-write`. Responses from tools outside `core` are never written to the response cache.
+
+Parts of the official Datadog MCP Server that rely on capabilities without a public API are not available: Bits AI chat, investigations, and agents; server-side code execution; widget rendering; profiling; Watchdog; Kubernetes manifests; DBM recommendations; the governance console; data observability; Live Debugger; and remote actions. Deployment gates and cost recommendations use Datadog preview endpoints, sent with the `DD-OPERATION-UNSTABLE` header.
+
 ## Output Formats
 
 ### JSON (Traditional)
@@ -387,15 +572,17 @@ cleanup_cache(older_than_hours: 24)
 ├── datadog-mcp/          # MCP server (this binary)
 │   ├── src/
 │   │   ├── main.rs        # Entry point and CLI parsing
-│   │   ├── server.rs      # MCP registration, annotations, and write policy
+│   │   ├── server.rs      # Core tool registration, toolset routing, and write policy
+│   │   ├── server/        # One tool router per additional toolset
 │   │   ├── state.rs       # Shared runtime context
 │   │   ├── response.rs    # Typed response envelope and rendering
 │   │   ├── output.rs      # JSON and TOON formatting
 │   │   ├── cache.rs       # Sandboxed response cache
-│   │   ├── tool_inputs.rs # MCP input schemas
+│   │   ├── tool_inputs.rs # MCP input schemas (per-toolset modules in tool_inputs/)
 │   │   └── tools/         # Tool implementations by domain
 │   └── tests/
 │       └── tool_http/    # Domain-split HTTP integration tests
+│
 │
 └── datadog-api/          # Standalone Rust API client
     └── src/

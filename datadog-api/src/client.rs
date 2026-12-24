@@ -105,20 +105,19 @@ impl RetryPolicy<'_> {
         };
         Duration::from_millis(base_ms.saturating_add(jitter_ms))
     }
+}
 
-    fn response_backoff(&self, response: &Response, attempt: u32) -> Duration {
-        if response.status() == StatusCode::TOO_MANY_REQUESTS {
-            response
-                .headers()
-                .get("x-ratelimit-reset")
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| value.parse::<u64>().ok())
-                .map(Duration::from_secs)
-                .unwrap_or_else(|| self.backoff(attempt))
-        } else {
-            self.backoff(attempt)
-        }
-    }
+/// How long the server asks to wait: `Retry-After` in seconds or, for a 429, Datadog's
+/// `x-ratelimit-reset`, whichever is longer.
+fn requested_wait(response: &Response) -> Option<Duration> {
+    let seconds = |name: &str| -> Option<u64> {
+        let value = response.headers().get(name)?;
+        value.to_str().ok()?.trim().parse().ok()
+    };
+    let reset = (response.status() == StatusCode::TOO_MANY_REQUESTS)
+        .then(|| seconds("x-ratelimit-reset"))
+        .flatten();
+    seconds("retry-after").max(reset).map(Duration::from_secs)
 }
 
 struct PendingResponse {
@@ -258,8 +257,11 @@ impl DatadogClient {
             match response {
                 Ok(response) => {
                     let status = response.status();
+                    let requested_wait = requested_wait(&response);
+                    let time_left = deadline.saturating_duration_since(Instant::now());
                     if !Error::is_retryable_status(status.as_u16())
                         || !policy.permits_retry(retry_class, attempt)
+                        || requested_wait.is_some_and(|wait| wait >= time_left)
                     {
                         debug!(
                             method,
@@ -272,7 +274,7 @@ impl DatadogClient {
                         return Ok(PendingResponse { response, deadline });
                     }
 
-                    let backoff = policy.response_backoff(&response, attempt);
+                    let backoff = requested_wait.unwrap_or_else(|| policy.backoff(attempt));
                     warn!(
                         method,
                         endpoint,

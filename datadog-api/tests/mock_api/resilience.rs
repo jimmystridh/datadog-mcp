@@ -335,3 +335,67 @@ async fn error_messages_never_repeat_the_configured_keys() {
         "API error: 403 - [REDACTED] may not use [REDACTED] here"
     );
 }
+
+async fn client_answered_first_with(server: &MockServer, first: ResponseTemplate) -> DatadogClient {
+    Mock::given(method("GET"))
+        .respond_with(first)
+        .up_to_n_times(1)
+        .mount(server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!("ok")))
+        .mount(server)
+        .await;
+    let mut config = DatadogConfig::new("test_api_key".into(), "test_app_key".into())
+        .with_base_url(server.uri());
+    config.retry_config.initial_backoff_ms = 1;
+    config.retry_config.max_backoff_ms = 2;
+    DatadogClient::new(config).unwrap()
+}
+
+async fn seconds_until_retried(first: ResponseTemplate) -> f64 {
+    let server = MockServer::start().await;
+    let client = client_answered_first_with(&server, first).await;
+    let started = std::time::Instant::now();
+    let answer: String = client.get("/limited").await.unwrap();
+    assert_eq!(answer, "ok");
+    assert_eq!(server.received_requests().await.unwrap().len(), 2);
+    started.elapsed().as_secs_f64()
+}
+
+#[tokio::test]
+async fn retries_wait_as_long_as_retry_after_says() {
+    let unavailable = ResponseTemplate::new(503).insert_header("retry-after", "1");
+    let limited = ResponseTemplate::new(429)
+        .insert_header("retry-after", "1")
+        .insert_header("x-ratelimit-reset", "0");
+    let (unavailable, limited) = tokio::join!(
+        seconds_until_retried(unavailable),
+        seconds_until_retried(limited)
+    );
+    assert!(unavailable >= 1.0, "waited {unavailable} s");
+    assert!(limited >= 1.0, "waited {limited} s");
+}
+
+#[tokio::test]
+async fn an_unreadable_retry_after_leaves_the_usual_wait() {
+    let first = ResponseTemplate::new(503).insert_header("retry-after", "soon");
+    assert!(seconds_until_retried(first).await < 1.0);
+}
+
+#[tokio::test]
+async fn a_longer_wait_than_the_deadline_returns_datadogs_answer_at_once() {
+    for header in ["retry-after", "x-ratelimit-reset"] {
+        let server = MockServer::start().await;
+        let first = ResponseTemplate::new(429)
+            .insert_header(header, "3600")
+            .set_body_string("rate limited");
+        let client = client_answered_first_with(&server, first).await;
+
+        let result: datadog_api::Result<String> = client.get("/limited").await;
+
+        let error = result.unwrap_err();
+        assert_eq!(error.status_code(), Some(429), "{header}: {error}");
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    }
+}

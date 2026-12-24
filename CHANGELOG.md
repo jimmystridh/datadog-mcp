@@ -80,6 +80,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Stopped sending the API and application keys to another host when Datadog's response is a redirect.
   Only redirects within the same origin are followed; any other is returned as an API error.
+- Retries of read-only requests wait as long as `Retry-After` says, also for a 503. When Datadog asks for a
+  longer wait than the overall deadline leaves (90 seconds by default), its answer is returned at once
+  instead of a deadline error.
 - Kept key material out of error text: malformed credentials are reported by position only, and the
   configured keys are removed from API error messages.
 - `update_monitor` keeps a mute without an end (`silenced: {"*": null}`).

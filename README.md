@@ -15,7 +15,7 @@ A high-performance [Model Context Protocol](https://modelcontextprotocol.io/) (M
 - **TOON Output Format** — Optional [Token-Oriented Object Notation](https://github.com/toon-format/toon) reduces token usage by 30-60% compared to JSON
 - **`ddog` CLI** — The same tools from the shell, in TOON or JSON, with a skill for coding agents ([datadog-cli](datadog-cli/README.md))
 - **Async & Non-blocking** — Built on Tokio for high throughput and responsiveness
-- **Safe Retry** — Read-only requests retry transient failures and honor Datadog rate-limit reset headers; writes are never retried automatically
+- **Safe Retry** — Read-only requests retry transient failures and honor `Retry-After` and Datadog's rate-limit reset header; writes are never retried automatically
 - **Optional Local Caching** — Non-sensitive responses can be cached explicitly for analysis and replay
 - **Read-Only by Default** — Datadog mutations require the explicit `--allow-write` startup flag
 - **Modular Architecture** — Standalone `datadog-api` crate usable in other Rust projects

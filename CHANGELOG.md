@@ -76,6 +76,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Updated `rmcp` to 3.17.0, `serde_json` to 1.0.157, `tokio` to 1.55.0, and the transitive `url`,
   `quinn-proto`, `quinn-udp`, and `rustix` to releases without known vulnerabilities.
 - Updated `cookie-scoop` to 0.3.0, whose bundled SQLite fixes RUSTSEC-2026-0459.
+- The dependency audit ignores four unmaintained packages without known vulnerabilities; `deny.toml` gives
+  the reasons.
 
 ### Fixed
 

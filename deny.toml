@@ -2,6 +2,13 @@
 all-features = true
 
 [advisories]
+# Keep in step with .cargo/audit.toml
+ignore = [
+    { id = "RUSTSEC-2026-0370", reason = "zvariant is now part of zbus 6, which needs keyring 5; that is still an alpha" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names is now part of zbus 6, which needs keyring 5; that is still an alpha" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is now part of zbus 6, which needs keyring 5; that is still an alpha" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained but has no known vulnerability; moving to jiff or time is a separate change" },
+]
 
 [licenses]
 allow = [

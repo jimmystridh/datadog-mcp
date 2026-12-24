@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Migrated to RMCP 3.1 and its current MCP protocol negotiation, content model, and generated server metadata.
 - Migrated to keyring 4.1's default cross-platform credential store and removed native D-Bus build dependencies.
 - Replaced the unmaintained `dotenv` crate with the maintained `dotenvy` fork.
-- Declared Rust 1.88 as the minimum supported version and added a committed lockfile for reproducible application builds.
+- Declared Rust 1.100 as the minimum supported version and added a committed lockfile for reproducible application builds.
 - Bumped the workspace to 0.2.0 for corrected API contracts and safer MCP defaults.
 - Switched metric queries to `/api/v2/query/timeseries`, Teams to `/api/v2/team`, and Users to `/api/v2/users`.
 - Replaced unsupported trace endpoints with indexed span search plus current APM service and dependency endpoints.

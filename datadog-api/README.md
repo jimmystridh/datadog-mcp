@@ -2,7 +2,7 @@
 
 A Rust client library for the Datadog API with type-safe access to monitors, dashboards, metrics, logs, synthetics, and more.
 
-Requires Rust 1.88 or newer.
+Requires Rust 1.100 or newer.
 
 [![Crates.io](https://img.shields.io/crates/v/datadog-api.svg)](https://crates.io/crates/datadog-api)
 [![Documentation](https://docs.rs/datadog-api/badge.svg)](https://docs.rs/datadog-api)

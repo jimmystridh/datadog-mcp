@@ -24,7 +24,7 @@ A high-performance [Model Context Protocol](https://modelcontextprotocol.io/) (M
 
 ### 1. Build
 
-Requires Rust 1.88 or newer.
+Requires Rust 1.100 or newer.
 
 ```bash
 git clone https://github.com/jimmystridh/datadog-mcp.git
@@ -619,7 +619,7 @@ The MCP server depends on the [`datadog-api`](datadog-api/) crate, which can als
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo check --locked --workspace --all-targets --no-default-features
-cargo +1.88.0 check --locked --workspace --all-targets --all-features
+cargo +1.100.1 check --locked --workspace --all-targets --all-features
 cargo test --locked --all --tests -- --nocapture
 cargo audit --deny warnings
 cargo deny check

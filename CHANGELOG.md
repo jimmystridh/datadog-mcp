@@ -71,6 +71,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bounded decoded HTTP response bodies before JSON deserialization, with a configurable 10 MiB default.
 - Added dependency auditing, formatting, MSRV checks, Dependabot, tag/version release validation, and immutable GitHub Action pins.
 
+### Security
+
+- Updated `rmcp` to 3.17.0, `serde_json` to 1.0.157, `tokio` to 1.55.0, and the transitive `url`,
+  `quinn-proto`, `quinn-udp`, and `rustix` to releases without known vulnerabilities.
+
 ### Fixed
 
 - Stopped sending the API and application keys to another host when Datadog's response is a redirect.

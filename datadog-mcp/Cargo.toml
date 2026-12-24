@@ -28,7 +28,7 @@ full = ["toon", "keyring"]
 datadog-api = { version = "0.2.0", path = "../datadog-api", default-features = false }
 
 # MCP Server SDK
-rmcp = { version = "3.1.4", default-features = false, features = ["macros", "server", "transport-io"] }
+rmcp = { version = "3.17.0", default-features = false, features = ["macros", "server", "transport-io"] }
 
 tokio = { workspace = true }
 reqwest = { workspace = true }

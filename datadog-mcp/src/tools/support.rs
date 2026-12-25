@@ -104,8 +104,22 @@ pub(crate) fn event_aggregation(
         input.from.unwrap_or_else(|| default_from.to_string()),
         input.to.unwrap_or_else(|| "now".to_string()),
         input.compute.unwrap_or_default(),
-        input.group_by.unwrap_or_default(),
+        input
+            .group_by
+            .unwrap_or_default()
+            .into_iter()
+            .map(with_measure_sort)
+            .collect(),
     )
+}
+
+/// Datadog rejects a sort by aggregation that does not say `"type": "measure"`.
+fn with_measure_sort(mut group: Value) -> Value {
+    let sort = group.get_mut("sort").and_then(Value::as_object_mut);
+    if let Some(sort) = sort.filter(|sort| sort.contains_key("aggregation")) {
+        sort.entry("type").or_insert_with(|| json!("measure"));
+    }
+    group
 }
 
 pub(crate) fn unix_millis(from_timestamp: i64, to_timestamp: i64) -> anyhow::Result<(i64, i64)> {
@@ -133,6 +147,26 @@ pub(crate) fn require_text(value: &str, field: &str) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sort_by_aggregation_is_sent_as_a_measure_sort() {
+        let input = EventAggregateInput {
+            group_by: Some(vec![
+                json!({"facet":"service","sort":{"aggregation":"count","order":"desc"}}),
+                json!({"facet":"@t","sort":{"type":"alphabetical","order":"asc"}}),
+                json!({"facet":"env"}),
+            ]),
+            ..Default::default()
+        };
+        assert_eq!(
+            event_aggregation(input, "now-15m").unwrap().group_by,
+            vec![
+                json!({"facet":"service","sort":{"type":"measure","aggregation":"count","order":"desc"}}),
+                json!({"facet":"@t","sort":{"type":"alphabetical","order":"asc"}}),
+                json!({"facet":"env"}),
+            ]
+        );
+    }
 
     #[test]
     fn retrieved_counts_records_and_finds_cursors() {

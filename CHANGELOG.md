@@ -81,6 +81,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Grouping logs, spans, RUM events, and CI events by an aggregation works with the example in the tool
+  description. Datadog requires `"type": "measure"` in such a sort; it is now in the example and added
+  when missing.
 - Stopped sending the API and application keys to another host when Datadog's response is a redirect.
   Only redirects within the same origin are followed; any other is returned as an API error.
 - Retries of read-only requests wait as long as `Retry-After` says, also for a 503. When Datadog asks for a

@@ -47,7 +47,7 @@ pub struct EventAggregateInput {
     )]
     pub compute: Option<Vec<Value>>,
     #[schemars(
-        description = "Facets to group by, e.g. [{\"facet\":\"service\",\"limit\":10,\"sort\":{\"aggregation\":\"count\",\"order\":\"desc\"}}]"
+        description = "Facets to group by, e.g. [{\"facet\":\"service\",\"limit\":10,\"sort\":{\"type\":\"measure\",\"aggregation\":\"count\",\"order\":\"desc\"}}]"
     )]
     pub group_by: Option<Vec<Value>>,
 }
